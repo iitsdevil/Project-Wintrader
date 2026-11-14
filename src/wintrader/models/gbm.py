@@ -38,6 +38,20 @@ def _params(cfg: ModelConfig) -> dict:
     return {**cfg.lgbm, "random_state": cfg.seed}
 
 
+def calibrate(raw_cal: np.ndarray, y_cal: np.ndarray, raw: np.ndarray, method: str) -> np.ndarray:
+    """Map raw scores to probabilities with a calibrator fitted on a held-out slice.
+    ``method``: ``none`` | ``sigmoid`` (Platt) | ``isotonic``."""
+    if method == "none" or len(np.unique(y_cal)) < 2:
+        return np.clip(raw, 0.0, 1.0)
+    if method == "isotonic":
+        iso = IsotonicRegression(y_min=0, y_max=1, out_of_bounds="clip").fit(raw_cal, y_cal)
+        return iso.predict(raw)
+    if method == "sigmoid":
+        platt = LogisticRegression(C=1e6).fit(_logit(raw_cal).reshape(-1, 1), y_cal)
+        return platt.predict_proba(_logit(raw).reshape(-1, 1))[:, 1]
+    raise ValueError(f"unknown calibration method: {method!r}")
+
+
 class DirectionModel:
     """Binary P(up) with sigmoid or isotonic calibration."""
 

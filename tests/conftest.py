@@ -79,6 +79,8 @@ def cfg() -> AppConfig:
     deriv = base.features.derivatives.model_copy(update={"use_open_interest": True})
     return base.model_copy(update={
         "features": base.features.model_copy(update={"derivatives": deriv}),
+        # tests never write to the real experiment store
+        "tracking": base.tracking.model_copy(update={"enabled": False}),
     })
 
 

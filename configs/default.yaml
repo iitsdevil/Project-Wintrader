@@ -228,6 +228,40 @@ research:
   trade_thresholds: [0.40, 0.45, 0.50, 0.55, 0.60]
   garch_scale: 100.0
 
+modeling:
+  logistic_c: 0.1              # inverse L2 strength of the logistic-regression baseline
+  ensemble_min_rows: 1000      # out-of-fold rows needed before blend weights are learned
+  reliability_bins: 10
+  regime_feature: vol_regime   # per-regime models are split on this (0 low, 1 mid, 2 high)
+  regime_min_fit_rows: 2000    # below this a regime falls back to the global model
+  regime_min_calib_rows: 400
+  sequence:
+    feature_groups: [returns, volatility, volume, momentum, structure]
+    length: 48
+    hidden: 64
+    layers: 1
+    dropout: 0.1
+    learning_rate: 0.001
+    batch_size: 256
+    max_epochs: 12
+    patience: 2
+    direction_loss_weight: 0.5
+    torch_threads: 4
+  tuning:
+    n_trials: 20
+    tune_every: 4
+    inner_validation_fraction: 0.2
+  stable_selection:
+    top_n: 40
+    permutation_top_k: 60
+    min_share: 0.6
+    min_features: 10
+
+tracking:
+  enabled: true
+  uri: "sqlite:///mlflow.db"   # local; view with: mlflow ui --backend-store-uri sqlite:///mlflow.db
+  experiment: wintrader
+
 evaluation:
   # FINAL TEST SET: the last 9 months of data as of 2026-11-14. Fixed date on purpose,
   # so the boundary does not drift as new data arrives. Do not change.

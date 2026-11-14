@@ -238,6 +238,51 @@ class ResearchConfig(_Strict):
     garch_scale: float  # returns are multiplied by this before fitting (numerical stability)
 
 
+class SequenceConfig(_Strict):
+    feature_groups: list[str]  # base-timeframe features of these groups feed the GRU
+    length: int = Field(gt=1)  # bars of history per sample
+    hidden: int = Field(gt=0)
+    layers: int = Field(gt=0)
+    dropout: float = Field(ge=0, lt=1)
+    learning_rate: float = Field(gt=0)
+    batch_size: int = Field(gt=0)
+    max_epochs: int = Field(gt=0)
+    patience: int = Field(ge=0)
+    direction_loss_weight: float = Field(ge=0)
+    torch_threads: int = Field(gt=0)
+
+
+class TuningConfig(_Strict):
+    n_trials: int = Field(gt=0)
+    tune_every: int = Field(gt=0)  # re-tune on every k-th fold, reuse in between
+    inner_validation_fraction: float = Field(gt=0, lt=0.5)
+
+
+class StableSelectionConfig(_Strict):
+    top_n: int = Field(gt=0)
+    permutation_top_k: int = Field(gt=0)  # permutation importance on the SHAP shortlist
+    min_share: float = Field(gt=0, le=1)  # keep if in the top N in this share of folds so far
+    min_features: int = Field(gt=0)
+
+
+class ModelingConfig(_Strict):
+    logistic_c: float = Field(gt=0)
+    ensemble_min_rows: int = Field(gt=0)
+    reliability_bins: int = Field(gt=1)
+    regime_feature: str
+    regime_min_fit_rows: int = Field(gt=0)
+    regime_min_calib_rows: int = Field(gt=0)
+    sequence: SequenceConfig
+    tuning: TuningConfig
+    stable_selection: StableSelectionConfig
+
+
+class TrackingConfig(_Strict):
+    enabled: bool
+    uri: str
+    experiment: str
+
+
 class EvaluationConfig(_Strict):
     holdout_start: str  # everything from this UTC date on is the locked final test set
     holdout_log: Path
@@ -318,6 +363,8 @@ class AppConfig(_Strict):
     regime: RegimeConfig
     selection: SelectionConfig
     research: ResearchConfig
+    modeling: ModelingConfig
+    tracking: TrackingConfig
     evaluation: EvaluationConfig
 
 

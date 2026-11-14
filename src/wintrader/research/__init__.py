@@ -19,18 +19,27 @@ from wintrader.research.studies import (
     snr_study,
     volatility_study,
 )
+from wintrader.tracking import data_version, feature_set_hash, log_rows
 
 log = logging.getLogger(__name__)
-TRIAL_STEPS = ("ablation", "selection", "deadzone")  # every model variant that was traded
+# Result files holding traded model variants. Rows marked kind=baseline/reference are
+# not counted as trials (references repeat a model already counted elsewhere).
+TRIAL_FILES = ("ablation", "selection", "deadzone", "models_direction", "models_sequence",
+               "models_regime", "models_tuning", "models_stable")
+STEPS = ("snr", "selection", "ablation", "deadzone", "volatility", "models", "sequence",
+         "regime", "tuning", "stable", "summary")
 
 
 def summarize(cfg: AppConfig) -> pd.DataFrame:
-    """One table of every variant vs the baselines, with the Deflated Sharpe Ratio.
+    """One table of every traded variant vs the baselines, with the Deflated Sharpe Ratio.
 
-    The number of trials is ALL traded model variants across assets and horizons, and
-    the Sharpe variance is taken across those same trials."""
+    The number of trials is ALL traded model variants found in the results folder,
+    across assets, horizons and studies; the Sharpe variance is taken across them."""
     d = Path(cfg.research.results_dir)
-    trials = pd.concat([pd.read_csv(d / f"{s}.csv") for s in TRIAL_STEPS], ignore_index=True)
+    frames = [pd.read_csv(d / f"{name}.csv") for name in TRIAL_FILES if (d / f"{name}.csv").exists()]
+    trials = pd.concat(frames, ignore_index=True)
+    if "kind" in trials:
+        trials = trials[trials["kind"].fillna("model") == "model"].reset_index(drop=True)
     base = pd.read_csv(d / "baselines.csv")
     n_trials, sr_var = len(trials), float(trials["sr_bar"].var())
     trials["dsr"] = [
@@ -54,6 +63,25 @@ def summarize(cfg: AppConfig) -> pd.DataFrame:
     table = trials[cols].sort_values(["symbol", "horizon", "sharpe"], ascending=[True, True, False])
     save(table.to_dict("records"), cfg, "summary")
     return table
+
+
+def _run_modeling(step: str, cfg: AppConfig, symbols: list[str],
+                  data: Callable[[str], DevData]) -> pd.DataFrame:
+    from wintrader.research.modeling import STUDIES, plot_reliability
+
+    tables: dict[str, list[dict]] = {}
+    for symbol in symbols:
+        d = data(symbol)
+        result = STUDIES[step](d, cfg)
+        tags = {"data_version": data_version(d.ohlcv), "all_features_hash": feature_set_hash(d.x)}
+        for name, rows in result.items():
+            tables.setdefault(name, []).extend(rows)
+            if rows and "step" in rows[0]:  # one MLflow run per evaluated variant
+                log_rows(rows, cfg, tags)
+    saved = {name: save(rows, cfg, name) for name, rows in tables.items() if rows}
+    if "reliability" in saved:
+        plot_reliability(saved["reliability"], Path(cfg.research.results_dir) / "reliability.png")
+    return next(iter(saved.values()))
 
 
 def run_step(step: str, cfg: AppConfig, symbols: list[str],
@@ -91,6 +119,8 @@ def run_step(step: str, cfg: AppConfig, symbols: list[str],
     elif step == "volatility":
         table = save([r for s in symbols for r in volatility_study(data(s), cfg)], cfg,
                      "volatility")
+    elif step in ("models", "sequence", "regime", "tuning", "stable"):
+        table = _run_modeling(step, cfg, symbols, data)
     else:
         raise ValueError(f"unknown research step: {step!r}")
     print(table.round(4).to_string(index=False))

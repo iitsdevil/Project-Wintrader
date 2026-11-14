@@ -126,6 +126,7 @@ def main() -> None:
                         choices=["ohlcv", "derivatives", "onchain", "sentiment", "macro"])
     parser.add_argument("--step", help="research: which study to run",
                         choices=["snr", "selection", "ablation", "deadzone", "volatility",
+                                 "models", "sequence", "regime", "tuning", "stable",
                                  "summary"])
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
