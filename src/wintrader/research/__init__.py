@@ -47,9 +47,21 @@ def summarize(cfg: AppConfig) -> pd.DataFrame:
         for r in trials.itertuples()
     ]
     key = ["symbol", "horizon"]
+    # The model-family study covers every horizon and carries the rule baselines with
+    # it; use those where the ablation baselines (research horizons only) have no row.
+    extra = d / "models_direction.csv"
+    rules = pd.read_csv(extra) if extra.exists() else pd.DataFrame(columns=base.columns)
     for name in ("buy_hold", "ma_cross", "reversal"):
-        b = base[base["variant"] == name].set_index(key)
-        trials = trials.join(b[["sharpe", "total_return"]].add_suffix(f"_{name}"), on=key)
+        b = base[base["variant"] == name].set_index(key)[["sharpe", "total_return"]]
+        fallback = rules[rules["variant"] == name].set_index(key)[["sharpe", "total_return"]]
+        b = pd.concat([b, fallback[~fallback.index.isin(b.index)]]).add_suffix(f"_{name}")
+        trials = trials.join(b, on=key)
+        if name == "buy_hold":
+            # Buy-and-hold does not depend on the horizon (only the evaluated span shifts
+            # by a few bars), so a missing horizon takes the asset's average.
+            per_symbol = b.groupby(level="symbol").mean()
+            for col in b.columns:
+                trials[col] = trials[col].fillna(trials["symbol"].map(per_symbol[col]))
     trials["beats_buy_hold"] = (trials["sharpe"] > trials["sharpe_buy_hold"]) & (
         trials["total_return"] > trials["total_return_buy_hold"])
     trials["beats_all_naive"] = trials["beats_buy_hold"] & (

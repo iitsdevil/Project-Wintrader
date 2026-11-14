@@ -9,7 +9,7 @@ Design and data-flow diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ```bash
 python -m venv .venv
-.venv\Scripts\python -m pip install -e ".[dev]"
+.venv\Scripts\python -m pip install -e ".[dev,research]"
 ```
 
 ## Use
@@ -18,7 +18,7 @@ python -m venv .venv
 .venv\Scripts\python -m wintrader ingest     # download/extend every feed, then quality report
 .venv\Scripts\python -m wintrader quality    # quality report only
 .venv\Scripts\python -m wintrader evaluate   # walk-forward, out-of-sample, after costs
-.venv\Scripts\python -m wintrader research --step ablation   # snr | selection | ablation | deadzone | volatility | summary
+.venv\Scripts\python -m wintrader research --step models     # see docs/ARCHITECTURE.md for all steps
 .venv\Scripts\python -m wintrader forecast   # forecast from the latest closed bar
 .venv\Scripts\python -m pytest               # includes leakage and alignment tests
 ```

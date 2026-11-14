@@ -177,8 +177,37 @@ touched them.
 | `volatility` | forward realised vol: model vs GARCH(1,1) fitted per fold vs trailing naive |
 | `summary` | one table of all traded variants vs baselines with the Deflated Sharpe Ratio |
 
+| `models` | per horizon: naive / random-walk / MA-crossover / reversal / logistic baselines, LightGBM (raw, Platt, isotonic), stacked blend, quantile model; reliability curves |
+| `sequence` | GRU with multi-horizon quantile outputs, scored against LightGBM on identical rows |
+| `regime` | no regime features vs regime as a feature vs one model per volatility regime |
+| `tuning` | Optuna search nested in each fold's fit rows vs default parameters |
+| `stable` | SHAP + permutation importance per fold, keeping only features stable across the folds so far |
+
 Selection, calibration and threshold choice are all nested inside the walk-forward:
 each sees only rows before the test block it is applied to.
+
+## Modelling layer
+
+One set of models is trained per horizon (`models/`):
+
+| Module | Model | Fitted on fit slice | Fitted on calibration slice |
+|---|---|---|---|
+| `gbm.py` | LightGBM direction, quantiles, volatility, 3-class dead zone | trees | Platt/isotonic, conformal offset, vol bias |
+| `linear.py` | logistic regression | imputer, scaler, coefficients | Platt |
+| `sequence.py` | GRU, all horizons at once, quantile + direction heads | feature/return scaling, weights | early stopping, conformal offset, Platt |
+| `tuning.py` | Optuna search for LightGBM | inner train / inner validation split | - |
+
+The stacked blend learns its weights only from earlier folds' out-of-fold predictions
+whose outcome was already known when the test block began. The GRU is purged by the
+longest horizon so one network can serve all horizons; it is adopted only where it
+beats LightGBM on both pinball loss and Brier score out of sample.
+
+Every evaluated variant is logged to MLflow (`tracking.py`, local SQLite store) with
+its parameters, metrics, a hash of its feature set and a version stamp of the data:
+
+```bash
+.venv\Scripts\mlflow ui --backend-store-uri sqlite:///mlflow.db
+```
 
 ## Adding a feed
 
