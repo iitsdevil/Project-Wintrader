@@ -1,4 +1,4 @@
-"""Command line: ``python -m wintrader {ingest|quality|evaluate|forecast}``."""
+"""Command line: ``python -m wintrader {ingest|quality|evaluate|research|forecast}``."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import pandas as pd
 
 from wintrader.config import AppConfig, load_config
 from wintrader.features.inputs import FeatureInputs, load_feature_inputs
+from wintrader.holdout import development_inputs, holdout_access
 from wintrader.ingest import JobResult, build_jobs, run_jobs
 from wintrader.pipeline import evaluate_symbol, latest_forecast
 from wintrader.quality import log_report, quality_report
@@ -18,7 +19,9 @@ from wintrader.store import ParquetStore
 
 
 def _load(cfg: AppConfig, symbol: str) -> FeatureInputs:
-    return load_feature_inputs(ParquetStore(cfg.data.data_dir), cfg, symbol)
+    """Development data only: everything from the holdout start onward is cut off."""
+    full = load_feature_inputs(ParquetStore(cfg.data.data_dir), cfg, symbol)
+    return development_inputs(full, cfg)
 
 
 def _symbols(cfg: AppConfig, args: argparse.Namespace) -> list[str]:
@@ -90,17 +93,27 @@ def cmd_evaluate(cfg: AppConfig, args: argparse.Namespace) -> None:
     print(f"\nfull metrics: {out_dir / 'summary.json'}")
 
 
+def cmd_research(cfg: AppConfig, args: argparse.Namespace) -> None:
+    from wintrader.research import run_step  # heavy imports only when needed
+
+    run_step(args.step, cfg, _symbols(cfg, args), lambda symbol: _load(cfg, symbol))
+
+
 def cmd_forecast(cfg: AppConfig, args: argparse.Namespace) -> None:
-    out = {
-        symbol: latest_forecast(_load(cfg, symbol), cfg)
-        for symbol in _symbols(cfg, args)
-    }
+    # A live forecast must train on the newest data. It reports no performance, so it
+    # cannot be used to select anything, but the access is still written to the log.
+    store = ParquetStore(cfg.data.data_dir)
+    with holdout_access(cfg, "live forecast (no evaluation)"):
+        out = {
+            symbol: latest_forecast(load_feature_inputs(store, cfg, symbol), cfg)
+            for symbol in _symbols(cfg, args)
+        }
     print(json.dumps(out, indent=2))
 
 
 COMMANDS = {
     "ingest": cmd_ingest, "quality": cmd_quality, "evaluate": cmd_evaluate,
-    "forecast": cmd_forecast,
+    "research": cmd_research, "forecast": cmd_forecast,
 }
 
 
@@ -111,6 +124,9 @@ def main() -> None:
     parser.add_argument("--symbols", nargs="*", help="override data.symbols")
     parser.add_argument("--only", nargs="*", help="ingest/quality: limit to feed groups",
                         choices=["ohlcv", "derivatives", "onchain", "sentiment", "macro"])
+    parser.add_argument("--step", help="research: which study to run",
+                        choices=["snr", "selection", "ablation", "deadzone", "volatility",
+                                 "summary"])
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     COMMANDS[args.command](load_config(args.config), args)

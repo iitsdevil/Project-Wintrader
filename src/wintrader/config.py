@@ -216,7 +216,31 @@ class RegimeConfig(_Strict):
     confidence_high: float
 
 
+class SelectionConfig(_Strict):
+    constant_share: float = Field(gt=0.5, le=1)  # drop if one value fills more than this
+    correlation_threshold: float = Field(gt=0, le=1)
+    correlation_max_rows: int = Field(gt=100)
+    method: Literal["shap", "permutation"]
+    permutation_repeats: int = Field(gt=0)
+    inner_validation_fraction: float = Field(gt=0, lt=0.5)
+    top_n: list[int]
+
+
+class ResearchConfig(_Strict):
+    results_dir: Path
+    horizons: list[str]
+    snr_symbol: str
+    snr_horizon: str
+    snr_levels: list[float]
+    ablation_base: list[str]  # groups in the "price/returns only" baseline
+    dead_zone_k: list[float]
+    trade_thresholds: list[float]  # candidate minimum calibrated P(up) / P(down) to trade
+    garch_scale: float  # returns are multiplied by this before fitting (numerical stability)
+
+
 class EvaluationConfig(_Strict):
+    holdout_start: str  # everything from this UTC date on is the locked final test set
+    holdout_log: Path
     bars_per_year: int
     naive_vol_min_window: int = Field(gt=0)
     leakage_accuracy_threshold: dict[str, float]
@@ -292,6 +316,8 @@ class AppConfig(_Strict):
     strategy: StrategyConfig
     costs: CostConfig
     regime: RegimeConfig
+    selection: SelectionConfig
+    research: ResearchConfig
     evaluation: EvaluationConfig
 
 

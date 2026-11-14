@@ -207,7 +207,32 @@ regime:
   confidence_medium: 0.03  # |P(up) - 0.5| thresholds
   confidence_high: 0.08
 
+# Per-fold feature selection. Everything here is fitted on the fold's training rows only.
+selection:
+  constant_share: 0.99         # near-constant: one value on more than 99% of rows
+  correlation_threshold: 0.95  # keep one feature per |rho| > 0.95 cluster
+  correlation_max_rows: 5000
+  method: shap                 # shap (TreeSHAP on the inner validation split) | permutation
+  permutation_repeats: 2
+  inner_validation_fraction: 0.2
+  top_n: [20, 40, 80]
+
+research:
+  results_dir: results
+  horizons: [4h, 1d]
+  snr_symbol: BTC/USDT
+  snr_horizon: 4h
+  snr_levels: [0.0, 0.01, 0.03, 0.1, 0.3, 1.0]
+  ablation_base: [returns]
+  dead_zone_k: [0.25, 0.5, 1.0]
+  trade_thresholds: [0.40, 0.45, 0.50, 0.55, 0.60]
+  garch_scale: 100.0
+
 evaluation:
+  # FINAL TEST SET: the last 9 months of data as of 2026-11-14. Fixed date on purpose,
+  # so the boundary does not drift as new data arrives. Do not change.
+  holdout_start: "2026-02-14"
+  holdout_log: results/holdout_access.log
   bars_per_year: 8760
   naive_vol_min_window: 24   # trailing window floor for the naive volatility baseline
   # Out-of-sample directional accuracy above this is treated as suspected leakage.

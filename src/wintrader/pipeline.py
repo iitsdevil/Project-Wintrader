@@ -21,6 +21,7 @@ from wintrader.data.ohlcv import timeframe_to_timedelta
 from wintrader.features.build import build_feature_matrix
 from wintrader.features.indicators import ema
 from wintrader.features.inputs import FeatureInputs
+from wintrader.holdout import guard_development
 from wintrader.models.gbm import HorizonModel, quantile_columns
 from wintrader.regime import confidence_label, regime_labels
 from wintrader.targets import TARGET_PREFIX, build_targets, horizon_targets
@@ -37,7 +38,10 @@ class HorizonResult:
 
 
 def make_dataset(inputs: FeatureInputs, cfg: AppConfig) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Features X and targets Y on the same index, warm-up rows removed."""
+    """Features X and targets Y on the same index, warm-up rows removed.
+
+    Raises HoldoutAccessError if the inputs reach into the final-test holdout."""
+    guard_development(inputs.ohlcv.index, cfg, "feature inputs")
     x, registry = build_feature_matrix(inputs, cfg)
     y = build_targets(inputs.ohlcv, cfg.targets)
     log.info("built %d features in %d groups", len(registry),
@@ -60,6 +64,7 @@ def _fit_model(
 def evaluate_horizon(
     x: pd.DataFrame, y_all: pd.DataFrame, close: pd.Series, name: str, cfg: AppConfig
 ) -> HorizonResult:
+    guard_development(x.index, cfg, "evaluation data")
     h = cfg.targets.horizons[name]
     y = horizon_targets(y_all, name)
     qcols = quantile_columns(cfg.targets.quantiles)
