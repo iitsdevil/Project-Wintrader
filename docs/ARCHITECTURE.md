@@ -148,6 +148,38 @@ volatility. Thresholds use the ATR known at the decision bar. The models current
 train on the binary label; the dead-zone and triple-barrier labels are produced and
 tested but not yet used for training.
 
+## Final-test holdout
+
+Everything from `evaluation.holdout_start` (2026-02-14, the last 9 months as of the
+data end) is the final test set. `holdout.development_inputs` cuts every input off
+before that date, so no holdout price reaches a feature or a label (labels whose
+outcome would fall inside it are NaN). `make_dataset`, `evaluate_horizon` and every
+research study call `guard_development`, which raises `HoldoutAccessError` on holdout
+rows. The only way in is `holdout_access(cfg, purpose)`, which appends to
+`results/holdout_access.log`. The CLI has no command that evaluates on the holdout;
+`forecast` trains on the newest data (logged) but reports no performance.
+
+Caveat: before the holdout was introduced, the Phase 1-2 walk-forward runs had already
+evaluated on those months as part of their aggregate numbers. No study since then has
+touched them.
+
+## Research studies
+
+`python -m wintrader research --step <name>` runs on development data and writes
+`results/<name>.csv`:
+
+| Step | What it does |
+|---|---|
+| `snr` | plants a noisy copy of the forward return with a set signal-to-noise ratio and checks detection scales with it |
+| `selection` | per-fold filter (near-constant, \|rho\| > 0.95 clusters) + SHAP ranking on an inner validation split; top-N models and stability |
+| `ablation` | returns-only base, base + each group, all features; plus naive baselines on the same bars |
+| `deadzone` | three-class model on dead-zone labels, calibrated, traded above a threshold chosen on earlier folds only |
+| `volatility` | forward realised vol: model vs GARCH(1,1) fitted per fold vs trailing naive |
+| `summary` | one table of all traded variants vs baselines with the Deflated Sharpe Ratio |
+
+Selection, calibration and threshold choice are all nested inside the walk-forward:
+each sees only rows before the test block it is applied to.
+
 ## Adding a feed
 
 Implement the `Job` protocol (`dataset`, `group`, `frequency`, `stale_after`,

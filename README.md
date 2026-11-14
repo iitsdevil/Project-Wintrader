@@ -18,6 +18,7 @@ python -m venv .venv
 .venv\Scripts\python -m wintrader ingest     # download/extend every feed, then quality report
 .venv\Scripts\python -m wintrader quality    # quality report only
 .venv\Scripts\python -m wintrader evaluate   # walk-forward, out-of-sample, after costs
+.venv\Scripts\python -m wintrader research --step ablation   # snr | selection | ablation | deadzone | volatility | summary
 .venv\Scripts\python -m wintrader forecast   # forecast from the latest closed bar
 .venv\Scripts\python -m pytest               # includes leakage and alignment tests
 ```
@@ -33,6 +34,8 @@ their history builds up from the first run: run `ingest` at least every few week
 
 | Rule | Enforced in | Tested by |
 |---|---|---|
+| The last 9 months are a locked final test set | `holdout.py` (guard + audit log) | `tests/test_holdout.py` |
+| Feature selection and trade thresholds are fitted inside each fold | `features/selection.py`, `research/studies.py` | `test_selection_only_ever_sees_the_folds_fit_rows` |
 | Datasets are joined on when a value became available, not its event time | `store/pit.py` | `tests/test_store.py` |
 | Unfinished bars / provisional daily values are never stored | `ingest/runner.py` | `tests/test_ingest.py` |
 | Provider revisions cannot rewrite history | `store/parquet.py` (first write wins) | `test_history_is_immutable...` |
