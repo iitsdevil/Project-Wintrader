@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+from scipy.stats import norm
 from sklearn.metrics import roc_auc_score
 
 _EPS = 1e-12
@@ -48,6 +49,30 @@ def qlike(vol_true: np.ndarray, vol_pred: np.ndarray) -> float:
     """QLIKE loss on variances; robust standard for ranking volatility forecasts."""
     ratio = (vol_true**2 + _EPS) / (vol_pred**2 + _EPS)
     return float(np.mean(ratio - np.log(ratio) - 1))
+
+
+def expected_max_sharpe(n_trials: int, sharpe_variance: float) -> float:
+    """Sharpe ratio the best of ``n_trials`` skill-less strategies is expected to show
+    (Bailey & Lopez de Prado, 2014). Same per-period units as the inputs."""
+    if n_trials < 2:
+        return 0.0
+    gamma = 0.5772156649015329  # Euler-Mascheroni
+    return float(np.sqrt(sharpe_variance) * (
+        (1 - gamma) * norm.ppf(1 - 1 / n_trials) + gamma * norm.ppf(1 - 1 / (n_trials * np.e))
+    ))
+
+
+def deflated_sharpe(
+    sharpe: float, n_obs: int, skew: float, kurtosis: float, n_trials: int, sharpe_variance: float
+) -> float:
+    """Deflated Sharpe Ratio: probability that the true Sharpe is above what selection
+    among ``n_trials`` variants would produce by luck alone, allowing for non-normal
+    returns. ``sharpe`` and ``sharpe_variance`` are per period (NOT annualised);
+    ``kurtosis`` is the raw (non-excess) value. Values near 1 are convincing, ~0.5 or
+    below means indistinguishable from the best of N random tries."""
+    benchmark = expected_max_sharpe(n_trials, sharpe_variance)
+    denom = np.sqrt(max(1e-12, 1 - skew * sharpe + (kurtosis - 1) / 4 * sharpe**2))
+    return float(norm.cdf((sharpe - benchmark) * np.sqrt(n_obs - 1) / denom))
 
 
 def rmse(y: np.ndarray, pred: np.ndarray) -> float:

@@ -50,6 +50,19 @@ def triple_barrier(
     return out
 
 
+def horizon_width(ohlcv: pd.DataFrame, atr_window: int, horizon: int) -> pd.Series:
+    """Typical move size over ``horizon`` bars as known at the decision bar:
+    ATR% (1-bar range) scaled by sqrt(horizon)."""
+    return atr(ohlcv, atr_window) / ohlcv["close"] * np.sqrt(horizon)
+
+
+def dead_zone_labels(ret: pd.Series, width: pd.Series, k: float) -> pd.Series:
+    """-1 / 0 / +1: neutral (0) when ``|ret| < k * width``. NaN where the outcome or the
+    width is unknown."""
+    direction = np.sign(ret).where(ret.abs() >= k * width, 0.0)
+    return direction.where(ret.notna() & width.notna())
+
+
 def build_targets(ohlcv: pd.DataFrame, cfg: TargetConfig) -> pd.DataFrame:
     """For each horizon ``name -> h`` bars, decided at the close of bar t:
 
@@ -65,15 +78,13 @@ def build_targets(ohlcv: pd.DataFrame, cfg: TargetConfig) -> pd.DataFrame:
     """
     log_c = np.log(ohlcv["close"])
     r2 = log_c.diff() ** 2
-    atr_pct = atr(ohlcv, cfg.atr_window) / ohlcv["close"]  # known at t
     out: dict[str, pd.Series] = {}
     for name, h in cfg.horizons.items():
         ret = log_c.shift(-h) - log_c
-        width = atr_pct * np.sqrt(h)  # 1-bar range scaled to the horizon
+        width = horizon_width(ohlcv, cfg.atr_window, h)  # known at t
         out[f"{TARGET_PREFIX}ret_{name}"] = ret
         out[f"{TARGET_PREFIX}up_{name}"] = (ret > 0).astype(float).where(ret.notna())
-        direction = np.sign(ret).where(ret.abs() >= cfg.dead_zone.k * width, 0.0)
-        out[f"{TARGET_PREFIX}dir_{name}"] = direction.where(ret.notna() & width.notna())
+        out[f"{TARGET_PREFIX}dir_{name}"] = dead_zone_labels(ret, width, cfg.dead_zone.k)
         out[f"{TARGET_PREFIX}vol_{name}"] = np.sqrt(r2.rolling(h).sum().shift(-h))
         if cfg.triple_barrier.enabled:
             tb = triple_barrier(log_c, width, h, cfg.triple_barrier.upper, cfg.triple_barrier.lower)
