@@ -1,0 +1,214 @@
+# All tunable parameters live here. Bar counts are in units of data.base_timeframe.
+
+data:
+  exchange: binance            # public endpoints only, no API key
+  symbols: [BTC/USDT, SOL/USDT, JUP/USDT]
+  reference_symbol: BTC/USDT   # market-leader features added to every other symbol
+  cross_symbols: [ETH/USDT]    # price history only, for cross-asset features
+  base_timeframe: 1h
+  start: "2021-01-01"
+  data_dir: data
+  reports_dir: reports
+
+# Every feed below is free and needs no API key.
+ingest:
+  http:
+    timeout_s: 30
+    max_retries: 5
+    backoff_base_s: 1.0      # wait base * 2^attempt between retries (plus jitter)
+    backoff_max_s: 60
+    min_interval_s: 0.5      # minimum spacing between calls to the same host
+  ohlcv:
+    exchanges: [binance]     # add bybit here to ingest it as well
+    timeframes: [15m, 1h, 4h, 1d, 1w]
+    stale_after_bars: 3
+  derivatives:
+    enabled: true
+    exchange: binanceusdm
+    symbol_template: "{symbol}:USDT"   # BTC/USDT -> BTC/USDT:USDT perpetual
+    funding_interval: 8h
+    perp_ohlcv_timeframes: [1h]        # perpetual prices, for the spot/perp basis
+    period: 1h               # open interest and long/short ratio sampling
+    stale_after: 12h
+  onchain:
+    blockchain_info_charts:  # BTC only
+      active_addresses: n-unique-addresses
+      hash_rate: hash-rate
+    blockchain_info_lag: 60h # day D's value has been observed still missing 37h after D 00:00 UTC
+    stablecoin_supply: true
+    stablecoin_lag: 24h
+    stale_after: 5d
+  sentiment:
+    fear_greed: true
+    fear_greed_lag: 2h       # published around 00:00 UTC for the day it is stamped with
+    stale_after: 2d
+  macro:
+    tickers:
+      dxy: DX-Y.NYB
+      sp500: ^GSPC
+      nasdaq: ^IXIC
+      gold: GC=F
+      us10y: ^TNX
+      vix: ^VIX
+    start: "2015-01-01"
+    availability_lag: 24h    # session date D is usable from D+1 00:00 UTC (after the US close)
+    stale_after: 5d          # weekends and holidays are normal
+  quality:
+    outlier_mad_threshold: 25
+    max_listed: 5
+
+# Windows are in bars of the timeframe a group runs on. Remove a name from `groups`
+# to switch a whole group off.
+features:
+  groups: [trend, momentum, volatility, volume, structure, returns, calendar, regime,
+           derivatives, external, cross_asset]
+  atr_window: 14             # common normaliser: price distances are expressed in ATRs
+  trend:
+    ma_windows: [9, 21, 50, 200]
+    macd_fast: 12
+    macd_slow: 26
+    macd_signal: 9
+    adx_window: 14
+    ichimoku_tenkan: 9
+    ichimoku_kijun: 26
+    ichimoku_senkou: 52
+    supertrend_window: 10
+    supertrend_mult: 3.0
+  momentum:
+    rsi_windows: [7, 14, 21]
+    stoch_rsi_window: 14
+    stoch_rsi_smooth: 3
+    roc_windows: [6, 12, 24]
+    willr_window: 14
+    cci_window: 20
+  volatility:
+    atr_windows: [14]
+    bb_window: 20
+    bb_std: 2.0
+    keltner_window: 20
+    keltner_mult: 2.0
+    rv_windows: [24, 72, 168]
+    range_vol_windows: [24, 168]
+  volume:
+    obv_z_window: 168
+    vwap_windows: [24, 168]
+    mfi_window: 14
+    cmf_window: 20
+    z_windows: [24, 168]
+  structure:
+    range_windows: [24, 168, 720]
+    pivot_span: 5            # bars on each side; a pivot is only used 5 bars after it forms
+    efficiency_windows: [24, 168]
+    katz_window: 64
+    hurst_window: 256
+    hurst_lags: [1, 2, 4, 8, 16]
+  returns:
+    lags: [1, 2, 3, 4, 6, 8, 12, 24, 48, 72, 168]
+    moment_windows: [72, 168]
+    autocorr_window: 168
+    autocorr_lags: [1, 2, 24]
+  calendar:
+    funding_interval_hours: 8
+  fracdiff:
+    enabled: true
+    d: 0.4
+    threshold: 1.0e-4
+    max_window: 500
+  multi_timeframe:
+    timeframes: [4h, 1d, 1w]
+    groups: [trend, momentum, volatility]
+    max_window: {4h: 200, 1d: 200, 1w: 52}   # skip features needing more HTF bars than this
+  derivatives:
+    exchange: binanceusdm
+    funding_z_windows: [7d, 30d]
+    funding_sum_window: 3d
+    basis_z_windows: [168]
+    use_open_interest: false   # Binance serves only 30 days of history; enable once enough
+    oi_windows: [24]           # has accumulated locally
+    max_age: 1d
+  external:
+    max_age: 5d                # a value older than this is treated as missing
+    series:
+      - {name: fear_greed, source: alternative_me, log: false, level_scale: 100,
+         changes: [1, 7], z_windows: [30, 90]}
+      - {name: stablecoin_supply_usd, source: defillama, log: true, changes: [1, 7, 30],
+         z_windows: [90]}
+      - {name: active_addresses, source: blockchain_info, entity: BTC, log: true,
+         changes: [7, 30], z_windows: [90]}
+      - {name: hash_rate, source: blockchain_info, entity: BTC, log: true,
+         changes: [7, 30], z_windows: [90]}
+      - {name: sp500, source: yfinance, log: true, changes: [1, 5], z_windows: [60]}
+      - {name: nasdaq, source: yfinance, log: true, changes: [1, 5], z_windows: [60]}
+      - {name: dxy, source: yfinance, log: true, changes: [1, 5], z_windows: [60]}
+      - {name: gold, source: yfinance, log: true, changes: [1, 5], z_windows: [60]}
+      - {name: us10y, source: yfinance, log: false, changes: [1, 5], z_windows: [60]}
+      - {name: vix, source: yfinance, log: true, changes: [1, 5], z_windows: [60]}
+  cross_asset:
+    reference_return_windows: [1, 4, 24, 168]
+    beta_windows: [168, 720]
+    pair: [BTC/USDT, ETH/USDT]
+    pair_corr_windows: [168, 720]
+    macro: [nasdaq, dxy]
+    macro_corr_windows: [30, 90]   # in macro sessions
+    macro_max_age: 5d
+
+targets:
+  horizons: {1h: 1, 4h: 4, 1d: 24, 1w: 168}   # name -> bars ahead
+  quantiles: [0.1, 0.5, 0.9]
+  atr_window: 14
+  dead_zone:
+    k: 0.25                  # neutral if |return| < k * ATR% * sqrt(horizon)
+  triple_barrier:
+    enabled: true
+    upper: 0.5               # barriers in units of ATR% * sqrt(horizon)
+    lower: 0.5
+
+cv:
+  warmup_bars: 1500        # dropped from the start so long-window features are populated
+  min_train_bars: 8760     # 1 year
+  test_bars: 2160          # 90 days per walk-forward block (model refit each block)
+  max_train_bars: 26280    # rolling 3-year window; null = expanding
+  embargo_bars: 24         # extra gap on top of the horizon-length purge
+  calibration_fraction: 0.2
+
+model:
+  seed: 42
+  calibration_method: sigmoid   # sigmoid | isotonic
+  lgbm:
+    n_estimators: 200
+    learning_rate: 0.05
+    num_leaves: 15
+    min_child_samples: 200
+    subsample: 0.8
+    subsample_freq: 1
+    colsample_bytree: 0.7
+    reg_lambda: 5.0
+    n_jobs: -1
+    verbose: -1
+
+strategy:
+  entry_band: 0.02         # long if P(up) > 0.5 + band, short if < 0.5 - band
+  allow_short: true
+  execution_lag_bars: 0    # 0 = trade at the close that produced the signal (slippage covers it)
+  ma_fast: 24
+  ma_slow: 168
+
+costs:
+  taker_fee_bps: 5.0       # per side (USDT-margined perp taker)
+  slippage_bps: 2.0        # per side
+  funding_bps_per_8h: 1.0  # assumed constant, charged on |position| (conservative)
+
+regime:
+  vol_window: 24
+  vol_rank_window: 2160
+  trend_fast: 50
+  trend_slow: 200
+  trend_threshold: 0.01
+  confidence_medium: 0.03  # |P(up) - 0.5| thresholds
+  confidence_high: 0.08
+
+evaluation:
+  bars_per_year: 8760
+  naive_vol_min_window: 24   # trailing window floor for the naive volatility baseline
+  # Out-of-sample directional accuracy above this is treated as suspected leakage.
+  leakage_accuracy_threshold: {1h: 0.60, 4h: 0.62, 1d: 0.65, 1w: 0.70}
