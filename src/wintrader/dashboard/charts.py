@@ -11,7 +11,7 @@ UP, DOWN, MUTED, MODEL = "#2a78d6", "#e34948", "#898781", "#2a78d6"
 CONE_FILL = "rgba(42,120,214,0.18)"
 _LAYOUT = {
     "margin": {"l": 10, "r": 10, "t": 30, "b": 10}, "hovermode": "x unified",
-    "legend": {"orientation": "h", "y": 1.08, "x": 0},
+    "legend": {"orientation": "h", "y": -0.12, "yanchor": "top", "x": 0},  # clear of the title
     "font": {"family": "system-ui, -apple-system, 'Segoe UI', sans-serif"},
 }
 
