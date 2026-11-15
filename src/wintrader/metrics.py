@@ -13,6 +13,27 @@ def accuracy(y: np.ndarray, p: np.ndarray) -> float:
     return float(np.mean((p > 0.5) == (y > 0.5)))
 
 
+def balanced_accuracy(y: np.ndarray, p: np.ndarray) -> float:
+    """Mean of the hit rates on up bars and on down bars. A forecast that always says
+    'up' scores 0.5 here however lopsided the sample is."""
+    up, pred = y > 0.5, p > 0.5
+    if up.all() or not up.any():
+        return float("nan")
+    return float((pred[up].mean() + (~pred[~up]).mean()) / 2)
+
+
+def f1(y: np.ndarray, p: np.ndarray) -> float:
+    """F1 of the 'up' class at the 0.5 threshold; 0 when 'up' is never predicted."""
+    up, pred = y > 0.5, p > 0.5
+    tp = float((up & pred).sum())
+    denom = 2 * tp + float((~up & pred).sum()) + float((up & ~pred).sum())
+    return 2 * tp / denom if denom else 0.0
+
+
+def mae(y: np.ndarray, pred: np.ndarray) -> float:
+    return float(np.mean(np.abs(y - pred)))
+
+
 def brier(y: np.ndarray, p: np.ndarray) -> float:
     return float(np.mean((p - y) ** 2))
 

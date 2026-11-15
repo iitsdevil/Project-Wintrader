@@ -291,6 +291,58 @@ class EvaluationConfig(_Strict):
     leakage_accuracy_threshold: dict[str, float]
 
 
+class SizingConfig(_Strict):
+    target_vol: float = Field(gt=0)  # annualised volatility a full-conviction position aims at
+    max_leverage: float = Field(gt=0)  # cap on |position|; 1.0 = never levered
+
+
+class MarketRegimeConfig(_Strict):
+    window: int = Field(gt=1)  # bars of trailing return that define the regime
+    threshold: float = Field(gt=0)  # |trailing return| above this is bull / bear
+
+
+class MonteCarloConfig(_Strict):
+    n_paths: int = Field(gt=0)
+    min_trades: int = Field(gt=1)  # fewer trades than this: no resampling, reported as NaN
+    seed: int
+
+
+class PrimaryConfig(_Strict):
+    """The ONE configuration the verdict is based on. Fixed before looking at results;
+    everything else in the grids is sensitivity analysis and counts as extra trials."""
+
+    window: Literal["rolling", "expanding"]
+    sizing: Literal["unit", "vol_target"]
+    entry_band: float = Field(ge=0, lt=0.5)
+
+
+class BacktestConfig(_Strict):
+    horizons: list[str]
+    windows: list[Literal["rolling", "expanding"]]
+    sizings: list[Literal["unit", "vol_target"]]
+    primary: PrimaryConfig
+    latency_bars: int = Field(ge=0)  # bars between the signal and its execution
+    funding: Literal["actual", "assumed"]  # actual = stored funding rates, signed
+    sizing: SizingConfig
+    entry_bands: list[float]
+    fee_bps: list[float]  # taker fee per side, for the fee sensitivity
+    market_regime: MarketRegimeConfig
+    monte_carlo: MonteCarloConfig
+    top_features: int = Field(gt=0)
+    chart_points: int = Field(gt=10)
+    predictions_dir: Path
+    report: Path
+
+    @model_validator(mode="after")
+    def _check(self) -> BacktestConfig:
+        p = self.primary
+        if p.window not in self.windows or p.sizing not in self.sizings:
+            raise ValueError("backtest.primary must be one of the evaluated windows/sizings")
+        if p.entry_band not in self.entry_bands:
+            raise ValueError("backtest.primary.entry_band must be in backtest.entry_bands")
+        return self
+
+
 class HttpConfig(_Strict):
     timeout_s: float = Field(gt=0)
     max_retries: int = Field(ge=0)
@@ -366,6 +418,7 @@ class AppConfig(_Strict):
     modeling: ModelingConfig
     tracking: TrackingConfig
     evaluation: EvaluationConfig
+    backtest: BacktestConfig
 
 
 def load_config(path: str | Path) -> AppConfig:

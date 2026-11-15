@@ -11,7 +11,7 @@ import pandas as pd
 from wintrader import metrics as M
 from wintrader.config import AppConfig
 from wintrader.features.inputs import FeatureInputs
-from wintrader.research.common import DevData, prepare, save
+from wintrader.research.common import TRIAL_FILES, DevData, load_trials, prepare, save
 from wintrader.research.studies import (
     ablation_study,
     deadzone_study,
@@ -22,10 +22,7 @@ from wintrader.research.studies import (
 from wintrader.tracking import data_version, feature_set_hash, log_rows
 
 log = logging.getLogger(__name__)
-# Result files holding traded model variants. Rows marked kind=baseline/reference are
-# not counted as trials (references repeat a model already counted elsewhere).
-TRIAL_FILES = ("ablation", "selection", "deadzone", "models_direction", "models_sequence",
-               "models_regime", "models_tuning", "models_stable")
+__all__ = ["TRIAL_FILES", "run_step", "summarize"]
 STEPS = ("snr", "selection", "ablation", "deadzone", "volatility", "models", "sequence",
          "regime", "tuning", "stable", "summary")
 
@@ -36,10 +33,7 @@ def summarize(cfg: AppConfig) -> pd.DataFrame:
     The number of trials is ALL traded model variants found in the results folder,
     across assets, horizons and studies; the Sharpe variance is taken across them."""
     d = Path(cfg.research.results_dir)
-    frames = [pd.read_csv(d / f"{name}.csv") for name in TRIAL_FILES if (d / f"{name}.csv").exists()]
-    trials = pd.concat(frames, ignore_index=True)
-    if "kind" in trials:
-        trials = trials[trials["kind"].fillna("model") == "model"].reset_index(drop=True)
+    trials = load_trials(cfg)
     base = pd.read_csv(d / "baselines.csv")
     n_trials, sr_var = len(trials), float(trials["sr_bar"].var())
     trials["dsr"] = [

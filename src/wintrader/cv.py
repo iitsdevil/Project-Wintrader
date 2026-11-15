@@ -38,6 +38,18 @@ def _split_train(
     return np.arange(train_start, fit_end), np.arange(calib_start, train_end)
 
 
+def window_config(cfg: CVConfig, window: str) -> CVConfig:
+    """Same folds, different training window. ``expanding`` trains on all history before
+    each test block; ``rolling`` on the last ``max_train_bars`` (which must be set)."""
+    if window == "expanding":
+        return cfg.model_copy(update={"max_train_bars": None})
+    if window == "rolling":
+        if cfg.max_train_bars is None:
+            raise ValueError("a rolling window needs cv.max_train_bars")
+        return cfg
+    raise ValueError(f"unknown window: {window!r}")
+
+
 def walk_forward_splits(n: int, horizon: int, cfg: CVConfig) -> Iterator[Fold]:
     """Yield folds over row positions ``0..n-1`` in chronological order."""
     gap = horizon + cfg.embargo_bars

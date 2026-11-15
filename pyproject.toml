@@ -23,7 +23,6 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.5"]
-# Later phases; not needed for the phase-1 pipeline.
 # Needed by `wintrader research` (GARCH, GRU, tuning, tracking, reliability plots).
 research = ["arch>=7", "optuna>=3.6", "mlflow>=2.12", "torch>=2.2", "matplotlib>=3.8"]
 serve = ["fastapi>=0.110", "uvicorn>=0.29", "psycopg[binary]>=3.1"]
@@ -33,6 +32,9 @@ wintrader = "wintrader.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+wintrader = ["evaluation/assets/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

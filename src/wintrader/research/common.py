@@ -170,5 +170,23 @@ def save(rows: list[dict[str, Any]], cfg: AppConfig, name: str) -> pd.DataFrame:
     return table
 
 
+# Result files holding traded model variants. Rows marked kind=baseline/reference are
+# not counted as trials (references repeat a model already counted elsewhere).
+TRIAL_FILES = ("ablation", "selection", "deadzone", "models_direction", "models_sequence",
+               "models_regime", "models_tuning", "models_stable")
+
+
+def load_trials(cfg: AppConfig) -> pd.DataFrame:
+    """Every traded model variant the research studies have evaluated so far."""
+    d = Path(cfg.research.results_dir)
+    frames = [pd.read_csv(d / f"{name}.csv") for name in TRIAL_FILES if (d / f"{name}.csv").exists()]
+    if not frames:
+        return pd.DataFrame(columns=["sr_bar"])
+    trials = pd.concat(frames, ignore_index=True)
+    if "kind" in trials:
+        trials = trials[trials["kind"].fillna("model") == "model"].reset_index(drop=True)
+    return trials
+
+
 def horizon_y(data: DevData, horizon: str) -> pd.DataFrame:
     return horizon_targets(data.y, horizon)

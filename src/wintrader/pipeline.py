@@ -61,17 +61,23 @@ def _fit_model(
     )
 
 
-def evaluate_horizon(
-    x: pd.DataFrame, y_all: pd.DataFrame, close: pd.Series, name: str, cfg: AppConfig
-) -> HorizonResult:
+def walk_forward_predictions(
+    x: pd.DataFrame, y_all: pd.DataFrame, name: str, cfg: AppConfig
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Out-of-sample predictions for one horizon, joined with the outcomes (``y_*``),
+    plus the direction model's gain importance per fold (rows = folds, each summing to
+    1). The importance is measured on each fold's own training rows."""
     guard_development(x.index, cfg, "evaluation data")
     h = cfg.targets.horizons[name]
     y = horizon_targets(y_all, name)
     qcols = quantile_columns(cfg.targets.quantiles)
     parts: list[pd.DataFrame] = []
+    gains: list[pd.Series] = []
     for i, fold in enumerate(walk_forward_splits(len(x), h, cfg.cv)):
         model = _fit_model(x, y, fold.fit, fold.calib, cfg)
         pred = model.predict(x.iloc[fold.test])
+        gain = model.direction.clf.booster_.feature_importance(importance_type="gain")
+        gains.append(pd.Series(gain / max(gain.sum(), 1e-12), index=x.columns, name=i))
         # Unconditional baselines estimated on this fold's training data only.
         y_train = y.iloc[np.concatenate([fold.fit, fold.calib])]
         pred["base_p_up"] = y_train["up"].mean()
@@ -81,7 +87,14 @@ def evaluate_horizon(
         parts.append(pred)
     if not parts:
         raise ValueError(f"not enough data for a single walk-forward fold at horizon {name}")
-    preds = pd.concat(parts).join(y.add_prefix("y_"))
+    return pd.concat(parts).join(y.add_prefix("y_")), pd.DataFrame(gains)
+
+
+def evaluate_horizon(
+    x: pd.DataFrame, y_all: pd.DataFrame, close: pd.Series, name: str, cfg: AppConfig
+) -> HorizonResult:
+    h = cfg.targets.horizons[name]
+    preds, _ = walk_forward_predictions(x, y_all, name, cfg)
     preds["regime"] = regime_labels(close, cfg.regime).reindex(preds.index)
     return HorizonResult(name, h, preds, _metrics(preds, close, name, h, cfg))
 

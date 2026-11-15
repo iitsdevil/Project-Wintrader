@@ -1,4 +1,4 @@
-"""Command line: ``python -m wintrader {ingest|quality|evaluate|research|forecast}``."""
+"""Command line: ``python -m wintrader {ingest|quality|evaluate|research|backtest|forecast}``."""
 
 from __future__ import annotations
 
@@ -99,6 +99,22 @@ def cmd_research(cfg: AppConfig, args: argparse.Namespace) -> None:
     run_step(args.step, cfg, _symbols(cfg, args), lambda symbol: _load(cfg, symbol))
 
 
+def cmd_backtest(cfg: AppConfig, args: argparse.Namespace) -> None:
+    from wintrader.evaluation import run  # heavy imports only when needed
+
+    data = run(cfg, _symbols(cfg, args), lambda symbol: _load(cfg, symbol), reuse=args.reuse)
+    cols = ["symbol", "horizon", "cagr", "sharpe", "sortino", "calmar", "max_drawdown",
+            "win_rate", "profit_factor", "turnover_per_year", "exposure", "sharpe_buy_hold",
+            "best_baseline_sharpe", "dsr", "beats_buy_hold", "beats_all_baselines"]
+    primary = data.strategies[data.strategies["primary"]]
+    with pd.option_context("display.width", 250, "display.max_columns", 30,
+                           "display.float_format", "{:.3f}".format):
+        print(primary[cols].to_string(index=False))
+    failing = primary[~primary["beats_all_baselines"]]
+    print(f"\n{len(failing)} of {len(primary)} primary configurations FAIL to beat the "
+          f"baselines after costs.\nreport: {cfg.backtest.report}")
+
+
 def cmd_forecast(cfg: AppConfig, args: argparse.Namespace) -> None:
     # A live forecast must train on the newest data. It reports no performance, so it
     # cannot be used to select anything, but the access is still written to the log.
@@ -113,7 +129,7 @@ def cmd_forecast(cfg: AppConfig, args: argparse.Namespace) -> None:
 
 COMMANDS = {
     "ingest": cmd_ingest, "quality": cmd_quality, "evaluate": cmd_evaluate,
-    "research": cmd_research, "forecast": cmd_forecast,
+    "research": cmd_research, "backtest": cmd_backtest, "forecast": cmd_forecast,
 }
 
 
@@ -128,6 +144,8 @@ def main() -> None:
                         choices=["snr", "selection", "ablation", "deadzone", "volatility",
                                  "models", "sequence", "regime", "tuning", "stable",
                                  "summary"])
+    parser.add_argument("--reuse", action="store_true",
+                        help="backtest: reuse cached predictions instead of retraining")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     COMMANDS[args.command](load_config(args.config), args)

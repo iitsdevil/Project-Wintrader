@@ -271,3 +271,28 @@ evaluation:
   naive_vol_min_window: 24   # trailing window floor for the naive volatility baseline
   # Out-of-sample directional accuracy above this is treated as suspected leakage.
   leakage_accuracy_threshold: {1h: 0.60, 4h: 0.62, 1d: 0.65, 1w: 0.70}
+
+# Phase 4 evaluation and backtesting engine (`wintrader backtest`). Development data only.
+backtest:
+  horizons: [1h, 4h, 1d, 1w]
+  windows: [rolling, expanding]     # rolling = cv.max_train_bars; expanding = all history
+  sizings: [unit, vol_target]
+  # The verdict is read from this configuration only. It was fixed before any Phase 4
+  # result existed (same window and band as every earlier study). Do not tune it.
+  primary: {window: rolling, sizing: vol_target, entry_band: 0.02}
+  latency_bars: 1                   # a signal from the close of bar t is executed at the close of t+1
+  funding: actual                   # stored funding rates, signed (longs pay a positive rate);
+                                    # bars without a stored rate fall back to costs.funding_bps_per_8h
+  sizing:
+    target_vol: 0.50                # annualised; position = min(max_leverage, target / predicted vol)
+    max_leverage: 1.0               # never levered: sizing can only scale risk down
+  entry_bands: [0.0, 0.01, 0.02, 0.03, 0.05, 0.08]   # threshold sensitivity: trade if |P(up)-0.5| > band
+  fee_bps: [4.0, 5.0, 7.5, 10.0]    # taker fee per side, 0.04% - 0.10%
+  market_regime:
+    window: 2160                    # trailing 90 days
+    threshold: 0.20                 # > +20% bull, < -20% bear, otherwise sideways
+  monte_carlo: {n_paths: 2000, min_trades: 30, seed: 7}
+  top_features: 15
+  chart_points: 400
+  predictions_dir: reports/backtest   # cached out-of-sample predictions (not in git)
+  report: results/backtest_report.html
