@@ -401,7 +401,9 @@ class MonitoringConfig(_Strict):
     window_bars: int = Field(gt=10)  # recent bars compared with the training reference
     psi_bins: int = Field(gt=2)
     psi_alert: float = Field(gt=0)
+    psi_baseline_factor: float = Field(gt=0)  # x the PSI seen between training windows
     ks_alert: float = Field(gt=0, lt=1)
+    max_out_of_range: float = Field(gt=0, le=1)  # share of recent values outside training range
     max_drifted_share: float = Field(gt=0, le=1)  # alert if more features than this drift
     prediction_psi_alert: float = Field(gt=0)
     min_effective_samples: float = Field(gt=0)  # resolved live predictions before judging

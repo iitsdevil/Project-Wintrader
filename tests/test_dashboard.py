@@ -186,13 +186,13 @@ def _texts(at: AppTest) -> str:
 
 def test_the_page_runs_and_labels_everything_as_forecasts_not_advice(deployed, monkeypatch):
     monkeypatch.setenv("WINTRADER_CONFIG", str(deployed["config"]))
-    monkeypatch.delenv("MLFLOW_TRACKING_URI", raising=False)
+    monkeypatch.delenv("WINTRADER_MLFLOW_URI", raising=False)
     at = AppTest.from_file(str(APP), default_timeout=120).run()
     assert not at.exception, at.exception
     text = _texts(at)
     assert "Probabilistic forecasts, not advice." in at.warning[0].value
     assert text.count(data.DISCLAIMER) >= 2  # banner at the top and footer
-    assert "passed the evaluation gates" in text
+    assert "passed the evaluation gates" in text, [e.value for e in at.error]
     assert "FAILED the evaluation gates" in text  # the rejected 4h model is marked
     assert "no model registered" in text  # 1d
     assert "0 of 1 primary configurations beat every baseline after costs" in text
@@ -215,7 +215,7 @@ def test_the_page_survives_an_empty_deployment(deployed, tmp_path, monkeypatch):
     path = tmp_path / "config.yaml"
     path.write_text(yaml.safe_dump(empty.model_dump(mode="json")), encoding="utf-8")
     monkeypatch.setenv("WINTRADER_CONFIG", str(path))
-    monkeypatch.delenv("MLFLOW_TRACKING_URI", raising=False)
+    monkeypatch.delenv("WINTRADER_MLFLOW_URI", raising=False)
     at = AppTest.from_file(str(APP), default_timeout=120).run()
     assert not at.exception, at.exception
     text = _texts(at)

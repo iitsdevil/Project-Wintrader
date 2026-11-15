@@ -153,7 +153,8 @@ def fit_bundle(x: pd.DataFrame, y_all: pd.DataFrame, inputs: FeatureInputs, cfg:
         train_end=(x.index[train[-1]] + bar).isoformat(),
         base_p_up=float(y["up"].iloc[train].mean()),
         reference=build_reference(recent, p_calib, cfg.monitoring.psi_bins,
-                                  cfg.production.reference_sample, cfg.model.seed),
+                                  cfg.production.reference_sample, cfg.model.seed,
+                                  cfg.monitoring.window_bars),
         validation=validation, gate_failures=check_gates(validation, cfg.production.gates),
     )
 

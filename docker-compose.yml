@@ -15,7 +15,7 @@ x-app: &app
   image: wintrader:latest
   restart: unless-stopped
   environment:
-    MLFLOW_TRACKING_URI: http://mlflow:5000
+    WINTRADER_MLFLOW_URI: http://mlflow:5000
     WINTRADER_CONFIG: /app/configs/default.yaml
     WINTRADER_DISCORD_WEBHOOK: ${WINTRADER_DISCORD_WEBHOOK:-}
     WINTRADER_TELEGRAM_TOKEN: ${WINTRADER_TELEGRAM_TOKEN:-}

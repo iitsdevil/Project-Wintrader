@@ -99,7 +99,8 @@ def _model_report(cfg: AppConfig, store: Store, symbol: str, horizon: str, x: pd
         return None
     role, h = bundle.alias, bundle.h
     drift = feature_drift(bundle.reference, x[bundle.features].tail(m.window_bars),
-                          m.psi_alert, m.ks_alert)
+                          m.psi_alert, m.ks_alert, m.psi_baseline_factor,
+                          m.max_out_of_range)
     preds = read_predictions(store, symbol, horizon, role)
     out: dict[str, Any] = {
         "symbol": symbol, "horizon": horizon, "role": role, "version": bundle.version,
@@ -107,7 +108,7 @@ def _model_report(cfg: AppConfig, store: Store, symbol: str, horizon: str, x: pd
         "feature_drift": {
             "drifted_share": float(drift["drifted"].mean()),
             "median_psi": float(drift["psi"].median()),
-            "worst": drift.head(5)[["feature", "psi", "ks"]].round(3).to_dict("records"),
+            "worst": drift.head(5)[["feature", "psi", "ks", "excess"]].round(3).to_dict("records"),
         },
         "alerts": [],
     }

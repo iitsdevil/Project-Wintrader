@@ -24,8 +24,12 @@ _ID_COLUMNS = ("step", "variant", "model", "symbol", "horizon")
 
 
 def tracking_uri(cfg: AppConfig) -> str:
-    """MLFLOW_TRACKING_URI (set by the deployment) wins over the config file."""
-    return os.environ.get("MLFLOW_TRACKING_URI") or cfg.tracking.uri
+    """WINTRADER_MLFLOW_URI (set by the deployment) wins over the config file.
+
+    MLflow's own MLFLOW_TRACKING_URI is deliberately not used for this: MLflow writes
+    that variable itself whenever a tracking URI is set, so it cannot tell a deployment
+    setting from a leftover of an earlier call."""
+    return os.environ.get("WINTRADER_MLFLOW_URI") or cfg.tracking.uri
 
 
 def feature_set_hash(names: Iterable[str]) -> str:

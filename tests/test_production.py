@@ -72,10 +72,33 @@ def test_feature_drift_flags_only_the_shifted_feature():
     drift = feature_drift(ref, recent, psi_alert=0.25, ks_alert=0.2).set_index("feature")
     assert drift["drifted"].to_dict() == {"a": False, "b": True, "c": False}
     assert drift.index[0] == "b"  # most drifted first
+
     gone = feature_drift(ref, recent.drop(columns="c"), 0.25, 0.2).set_index("feature")
     assert gone.loc["c", "drifted"]  # a feature that disappeared counts as drifted
     assert prediction_drift(ref, rng.uniform(0.4, 0.6, 500)) < 0.1
     assert prediction_drift(ref, rng.uniform(0.55, 0.75, 500)) > 0.25
+
+
+def test_slow_features_are_judged_against_their_own_normal_drift():
+    """A weekly-style feature holds one value for 168 bars. A month of it never matches
+    a year's distribution, yet nothing is wrong; only a move beyond anything seen
+    between training windows counts as drift."""
+    rng = np.random.default_rng(2)
+    levels = np.cumsum(rng.normal(0, 1, 60))
+    slow = np.repeat(levels, 168)[:8640]
+    train = pd.DataFrame({"slow": slow, "fast": rng.normal(0, 1, 8640)})
+    naive = build_reference(train, rng.uniform(0.4, 0.6, 500), 10, 500, seed=0)
+    ref = build_reference(train, rng.uniform(0.4, 0.6, 500), 10, 500, seed=0, window=720)
+    assert ref.baseline["slow"] > 1.0 > 0.25 > ref.baseline["fast"]
+    usual = train.iloc[2160:2880]  # an ordinary month from the same history
+    assert feature_drift(naive, usual, 0.25, 0.2).set_index("feature").loc["slow", "drifted"]
+    judged = feature_drift(ref, usual, 0.25, 0.2, 1.5).set_index("feature")
+    assert not judged["drifted"].any()
+    broken = usual.assign(slow=usual["slow"] + 40, fast=usual["fast"] + 2)
+    assert feature_drift(ref, broken, 0.25, 0.2, 1.5, 0.25)["drifted"].all()
+    # the slow feature's PSI is saturated either way: it is caught by leaving the range
+    assert not feature_drift(ref, broken, 0.25, 0.2, 1.5).set_index("feature").loc[
+        "slow", "drifted"]
 
 
 # ------------------------------------------------------------------------------- gates
@@ -242,7 +265,7 @@ def prod(small_cfg, tmp_path_factory):
             "alerts": small_cfg.monitoring.alerts.model_copy(update={"state": out / "al.json"})}),
     })
     mp = pytest.MonkeyPatch()
-    mp.delenv("MLFLOW_TRACKING_URI", raising=False)
+    mp.delenv("WINTRADER_MLFLOW_URI", raising=False)
     mp.setattr(training, "load_feature_inputs", lambda store, cfg, symbol: inputs)
     mp.setattr(service, "load_feature_inputs", lambda store, cfg, symbol: inputs)
     mp.setattr(monitor_run, "build_jobs", lambda cfg: [])
@@ -375,6 +398,18 @@ def test_without_an_approved_model_the_api_refuses_unless_told_otherwise(prod, t
     assert body["model"]["approved"] is False and body["model"]["role"] == "candidate"
     assert body["model"]["gate_failures"] == bundle.gate_failures
     assert any("FAILED the evaluation gates" in w for w in body["warnings"])
+
+
+def test_registry_location_ignores_mlflows_own_environment_variable(prod, monkeypatch):
+    """MLflow sets MLFLOW_TRACKING_URI itself; it must never redirect the registry."""
+    from wintrader.tracking import tracking_uri
+
+    c = prod["cfg"]
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", "sqlite:///somewhere/else.db")
+    assert tracking_uri(c) == c.tracking.uri
+    assert registry.alias_versions(c, SYMBOL, HORIZON)[registry.CHAMPION] is not None
+    monkeypatch.setenv("WINTRADER_MLFLOW_URI", "http://mlflow:5000")
+    assert tracking_uri(c) == "http://mlflow:5000"
 
 
 def test_health_and_models_endpoints(prod):

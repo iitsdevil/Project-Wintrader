@@ -302,7 +302,7 @@ backtest:
   report: results/backtest_report.html
 # ---------------------------------------------------------------------------------------
 # Phase 5: production. Secrets and endpoints come from the environment, never from here:
-#   MLFLOW_TRACKING_URI          overrides tracking.uri (set by docker-compose)
+#   WINTRADER_MLFLOW_URI          overrides tracking.uri (set by docker-compose)
 #   WINTRADER_DISCORD_WEBHOOK    Discord webhook URL for alerts (optional)
 #   WINTRADER_TELEGRAM_TOKEN / WINTRADER_TELEGRAM_CHAT_ID   Telegram bot alerts (optional)
 production:
@@ -311,7 +311,7 @@ production:
   # Walk-forward validation behind the gates. "development" = data before the holdout
   # only. "all" also validates on the holdout: set it only once the holdout is released.
   validation_data: development
-  reference_rows: 4000
+  reference_rows: 8640             # one year: enough 30-day windows to learn normal drift
   reference_sample: 1000
   top_features: 5
   gates:
@@ -346,7 +346,9 @@ monitoring:
   window_bars: 720                 # last 30 days of inputs vs the training reference
   psi_bins: 10
   psi_alert: 0.25
+  psi_baseline_factor: 1.5         # and above 1.5x the largest PSI between training windows
   ks_alert: 0.20
+  max_out_of_range: 0.25           # or: a quarter of recent values outside the training range
   max_drifted_share: 0.30          # slow features drift with the market regime; alert on the share
   prediction_psi_alert: 0.25
   min_effective_samples: 50
