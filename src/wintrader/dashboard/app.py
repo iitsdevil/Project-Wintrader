@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 
+import numpy as np
 import pandas as pd
 import streamlit as st
 
@@ -48,6 +49,14 @@ def live_table() -> pd.DataFrame:
         return data.live_vs_backtest(cfg, store, close)
     except Exception:
         return pd.DataFrame()
+
+
+def price(v: float) -> str:
+    """Prices from 66,890 down to 0.0004 with about four significant digits."""
+    if pd.isna(v):
+        return "–"
+    digits = max(0, 3 - int(np.floor(np.log10(abs(v))))) if v else 2
+    return f"{v:,.{digits}f}"
 
 
 def pct(v: float | None, digits: int = 1) -> str:
@@ -96,15 +105,15 @@ with tabs[0]:
                                 config={"displayModeBar": False},
                                 key=f"p-{sym}-{horizon}")
                 st.markdown(
-                    f"10%–90% band: **{row['price_q10']:,.4g} – {row['price_q90']:,.4g}**  \n"
-                    f"median {row['price_q50']:,.4g} "
+                    f"10%–90% band: **{price(row['price_q10'])} – {price(row['price_q90'])}**  \n"
+                    f"median {price(row['price_q50'])} "
                     f"({pct(row['q10'])} / {pct(row['q50'], 2)} / {pct(row['q90'])})")
                 st.caption(f"Confidence: {row['confidence']} · regime: {row['regime']} · "
                            f"forecast volatility {pct(row['vol'])}")
                 if row["approved"]:
-                    st.caption(f"✅ model v{row['version']} passed the evaluation gates")
+                    st.caption(f"✅ model v{int(row['version'])} passed the evaluation gates")
                 else:
-                    st.caption(f"⛔ model v{row['version']} FAILED the evaluation gates — "
+                    st.caption(f"⛔ model v{int(row['version'])} FAILED the evaluation gates — "
                                "no demonstrated edge; shown for monitoring only")
                 stale = " · ⚠️ stale" if row["stale"] else ""
                 st.caption(f"As of {row['as_of']:%Y-%m-%d %H:%M} UTC{stale}")
