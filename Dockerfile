@@ -1,4 +1,4 @@
-# Wintrader application image: API, scheduler and one-off commands.
+# Wintrader application image: API, scheduler, dashboard and one-off commands.
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -16,7 +16,7 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 # "serve" covers training, registry, monitoring, scheduling and the API. The research
 # studies (GRU, GARCH, Optuna) are not installed: they are not needed in production.
-RUN pip install ".[serve]"
+RUN pip install ".[serve,dashboard]"
 COPY configs ./configs
 # Result tables of earlier studies: the Deflated Sharpe gate counts every variant ever
 # tried, so these must travel with the image (they seed the results volume).
@@ -27,7 +27,7 @@ RUN useradd --create-home --uid 1000 wintrader \
     && chown -R wintrader:wintrader /app
 USER wintrader
 
-EXPOSE 8000
+EXPOSE 8000 8501
 HEALTHCHECK --interval=60s --timeout=10s --start-period=30s --retries=3 \
     CMD curl -fsS http://localhost:8000/health || exit 1
 

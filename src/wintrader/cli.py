@@ -182,11 +182,23 @@ def cmd_serve(cfg: AppConfig, args: argparse.Namespace) -> None:
     uvicorn.run(create_app(cfg), host=cfg.serving.host, port=cfg.serving.port)
 
 
+def cmd_dashboard(cfg: AppConfig, args: argparse.Namespace) -> None:
+    import subprocess
+    import sys
+    from pathlib import Path as _Path
+
+    app = _Path(__file__).parent / "dashboard" / "app.py"
+    env = {**os.environ, "WINTRADER_CONFIG": args.config}
+    subprocess.run([sys.executable, "-m", "streamlit", "run", str(app), "--server.port",
+                    str(cfg.dashboard.port), "--server.headless", "true",
+                    "--browser.gatherUsageStats", "false"], env=env, check=False)
+
+
 COMMANDS = {
     "ingest": cmd_ingest, "quality": cmd_quality, "evaluate": cmd_evaluate,
     "research": cmd_research, "backtest": cmd_backtest, "forecast": cmd_forecast,
     "retrain": cmd_retrain, "cycle": cmd_cycle, "monitor": cmd_monitor, "models": cmd_models,
-    "schedule": cmd_schedule, "serve": cmd_serve,
+    "schedule": cmd_schedule, "serve": cmd_serve, "dashboard": cmd_dashboard,
 }
 
 

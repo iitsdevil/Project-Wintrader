@@ -50,6 +50,10 @@ src/wintrader/
     alerts.py                 Discord / Telegram
     run.py                    the monitoring job, including automatic rollback
   scheduler.py              APScheduler: cycle at bar close, monitor daily, retrain weekly
+  dashboard/                SHOW (Streamlit, read-only)
+    data.py                   frames: forecasts + price bands, cone, indicators, regime, live table
+    charts.py                 Plotly figures
+    app.py                    the page
   research/                 studies on development data (see "Research studies")
   cli.py                    ingest | quality | evaluate | research | backtest | forecast
 sql/timescale_schema.sql    schema for the TimescaleDB backend (not yet wired in)

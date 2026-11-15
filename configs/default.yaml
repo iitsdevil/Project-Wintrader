@@ -355,3 +355,11 @@ monitoring:
   accuracy_tolerance: 0.05
   report: reports/monitoring.json
   alerts: {cooldown_hours: 6, timeout_s: 10, state: reports/alerts_state.json}
+
+# Phase 6: dashboard (`wintrader dashboard`). Read-only: it never trains or evaluates.
+dashboard:
+  port: 8501
+  timeframes: [1h, 4h, 1d]
+  chart_bars: 240
+  rsi_window: 14
+  cache_seconds: 60

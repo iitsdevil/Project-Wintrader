@@ -9,7 +9,7 @@ Design and data-flow diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ```bash
 python -m venv .venv
-.venv\Scripts\python -m pip install -e ".[dev,research,serve]"
+.venv\Scripts\python -m pip install -e ".[dev,research,serve,dashboard]"
 ```
 
 ## Use
@@ -43,6 +43,7 @@ Commands (all take `--config` or the `WINTRADER_CONFIG` environment variable):
 | `schedule` | runs `cycle` at every bar close, `monitor` daily and `retrain` weekly |
 | `serve` | HTTP API (`--with-scheduler` to run the jobs in the same process) |
 | `models` | registered versions, their role and gate results |
+| `dashboard` | Streamlit dashboard on port 8501 (read-only) |
 
 ### Run it with Docker
 
@@ -72,9 +73,10 @@ docker compose run --rm scheduler retrain
 docker compose up -d
 ```
 
-The API is on http://localhost:8000 (interactive docs at `/docs`), the MLflow UI on
-http://localhost:5000. Both are bound to localhost and have no authentication: put a
-reverse proxy with authentication in front before exposing them.
+The API is on http://localhost:8000 (interactive docs at `/docs`), the dashboard on
+http://localhost:8501 and the MLflow UI on http://localhost:5000. All are bound to
+localhost and have no authentication: put a reverse proxy with authentication in front
+before exposing them.
 
 ### Run it without Docker
 
@@ -87,6 +89,20 @@ reverse proxy with authentication in front before exposing them.
 ```
 
 Models then live in `mlflow.db` + `mlartifacts/` next to the project.
+
+### Dashboard
+
+```bash
+.venv\Scripts\python -m wintrader dashboard
+```
+
+Six tabs: current forecasts per asset and horizon (P(up) and the 10%-90% price band),
+candlesticks with the forecast cone, indicator panels per timeframe with the regime
+status, live performance next to the backtest, feature importance and the SHAP
+contributions of the newest forecast, and the latest backtest report. It only reads:
+the store, the registry and the result files. Forecasts from models that failed the
+gates are shown but marked as such, and every page carries the notice that these are
+probabilistic forecasts, not advice.
 
 ### API
 

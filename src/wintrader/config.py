@@ -412,6 +412,14 @@ class MonitoringConfig(_Strict):
     alerts: AlertConfig
 
 
+class DashboardConfig(_Strict):
+    port: int
+    timeframes: list[str]  # chart and indicator-panel timeframes (base or coarser)
+    chart_bars: int = Field(gt=10)  # candles shown per chart
+    rsi_window: int = Field(gt=1)
+    cache_seconds: int = Field(ge=0)  # how long loaded data is reused between reruns
+
+
 class HttpConfig(_Strict):
     timeout_s: float = Field(gt=0)
     max_retries: int = Field(ge=0)
@@ -492,6 +500,7 @@ class AppConfig(_Strict):
     serving: ServingConfig
     scheduler: SchedulerConfig
     monitoring: MonitoringConfig
+    dashboard: DashboardConfig
 
 
 def load_config(path: str | Path) -> AppConfig:

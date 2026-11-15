@@ -1,11 +1,11 @@
-# Wintrader stack: database, MLflow (tracking + model registry), API, scheduler.
+# Wintrader stack: database, MLflow (tracking + model registry), API, scheduler, dashboard.
 #
 #   cp .env.example .env        # set POSTGRES_PASSWORD (and alert targets, optional)
 #   docker compose build
 #   docker compose up -d db mlflow
 #   docker compose run --rm scheduler ingest      # first download (several minutes)
 #   docker compose run --rm scheduler retrain     # validate, apply gates, register models
-#   docker compose up -d                          # API on :8000, MLflow UI on :5000
+#   docker compose up -d                          # API :8000, dashboard :8501, MLflow UI :5000
 #
 # Ports are bound to localhost only. Put a reverse proxy with authentication in front
 # before exposing anything: neither the API nor MLflow has authentication of its own.
@@ -83,6 +83,17 @@ services:
     command: ["schedule"]
     healthcheck:
       disable: true                  # no HTTP server in this container
+
+  dashboard:
+    <<: *app
+    command: ["dashboard"]
+    ports:
+      - "127.0.0.1:8501:8501"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8501/_stcore/health"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
 
 volumes:
   db-data:
