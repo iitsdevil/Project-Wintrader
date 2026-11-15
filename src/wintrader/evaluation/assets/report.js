@@ -1,7 +1,7 @@
 (function(){
 const NS='http://www.w3.org/2000/svg';
 function el(n,a,p){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;}
-const axisFmt={x:v=>(v<10?+v.toFixed(2):+v.toFixed(0))+'×',pct:v=>+(v*100).toFixed(1)+'%',num:v=>v.toFixed(2)};
+const axisFmt={x:v=>(v<0.01?v.toExponential(0):v<10?+v.toFixed(2):+v.toFixed(0))+'×',pct:v=>+(v*100).toFixed(1)+'%',num:v=>v.toFixed(2)};
 const tipFmt={x:v=>v.toFixed(3)+'×',pct:v=>(v*100).toFixed(1)+'%',num:v=>v.toFixed(3)};
 function nice(lo,hi,n){const span=hi-lo||1,mag=Math.pow(10,Math.floor(Math.log10(span/n)));
  const step=[1,2,2.5,5,10].map(m=>m*mag).find(s=>span/s<=n)||mag*10;const t=[];
@@ -19,7 +19,9 @@ function draw(host,c){
  if(c.yZero){lo=Math.min(lo,0);hi=Math.max(hi,0);} if(lo===hi)hi=lo+1e-6;
  const pad=(T(hi)-T(lo))*0.06,y0=T(lo)-pad,y1=T(hi)+pad,x0=c.x[0],x1=c.x[c.x.length-1];
  const X=v=>m.l+(v-x0)/((x1-x0)||1)*(W-m.l-m.r),Y=v=>H-m.b-(T(v)-y0)/(y1-y0)*(H-m.t-m.b);
- let yt=log?[.01,.02,.05,.1,.2,.5,1,2,5,10,20,50,100].filter(v=>T(v)>=y0&&T(v)<=y1):[];
+ let cand=[.01,.02,.05,.1,.2,.5,1,2,5,10,20,50,100];
+ if(log&&y1-y0>Math.log(2000)){cand=[];for(let e=-9;e<=6;e++)cand.push(Math.pow(10,e));}
+ let yt=log?cand.filter(v=>T(v)>=y0&&T(v)<=y1):[];
  if(yt.length<3)yt=nice(lo,hi,5);
  yt.forEach(v=>{el('line',{x1:m.l,x2:W-m.r,y1:Y(v),y2:Y(v),class:v===c.base?'axis':'grid'},svg);
   el('text',{x:m.l-6,y:Y(v)+4,'text-anchor':'end',class:'tick'},svg).textContent=axisFmt[c.yFmt](v);});

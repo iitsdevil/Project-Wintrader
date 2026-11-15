@@ -9,3 +9,4 @@ mlruns/
 .env
 mlflow.db
 mlartifacts/
+.claude/
