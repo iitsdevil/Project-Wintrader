@@ -1,10 +1,11 @@
-"""Command line: ``python -m wintrader {ingest|quality|evaluate|research|backtest|forecast}``."""
+"""Command line: ``python -m wintrader <command>``; the commands are listed in ``COMMANDS``."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import logging
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -127,16 +128,77 @@ def cmd_forecast(cfg: AppConfig, args: argparse.Namespace) -> None:
     print(json.dumps(out, indent=2))
 
 
+def cmd_retrain(cfg: AppConfig, args: argparse.Namespace) -> None:
+    from wintrader.training import retrain
+
+    results = retrain(cfg, ParquetStore(cfg.data.data_dir), args.symbols)
+    for r in results:
+        verdict = "PROMOTED to champion" if r["approved"] else "NOT promoted"
+        print(f"{r['symbol']} {r['horizon']}: version {r['version']} {verdict}")
+        for failure in r["gate_failures"]:
+            print(f"    gate failed: {failure}")
+    passed = sum(r["approved"] for r in results)
+    print(f"\n{passed} of {len(results)} models passed the evaluation gates.")
+
+
+def cmd_cycle(cfg: AppConfig, args: argparse.Namespace) -> None:
+    from wintrader.scheduler import run_cycle
+
+    out = run_cycle(cfg, ParquetStore(cfg.data.data_dir), ingest=not args.no_ingest)
+    print(json.dumps(out, indent=1, default=str))
+
+
+def cmd_monitor(cfg: AppConfig, args: argparse.Namespace) -> None:
+    from wintrader.monitor.run import run
+
+    report = run(cfg, ParquetStore(cfg.data.data_dir))
+    print(json.dumps(report, indent=1, default=str))
+
+
+def cmd_models(cfg: AppConfig, args: argparse.Namespace) -> None:
+    from wintrader.registry import list_models
+
+    print(pd.DataFrame(list_models(cfg)).to_string(index=False))
+
+
+def cmd_schedule(cfg: AppConfig, args: argparse.Namespace) -> None:
+    from wintrader.scheduler import build_scheduler
+
+    sched = build_scheduler(cfg)
+    for job in sched.get_jobs():
+        logging.getLogger("wintrader").info("job %s: %s", job.id, job.trigger)
+    sched.start()
+
+
+def cmd_serve(cfg: AppConfig, args: argparse.Namespace) -> None:
+    import uvicorn
+
+    from wintrader.serve.api import create_app
+
+    if args.with_scheduler:
+        from wintrader.scheduler import build_scheduler
+
+        build_scheduler(cfg, blocking=False).start()
+    uvicorn.run(create_app(cfg), host=cfg.serving.host, port=cfg.serving.port)
+
+
 COMMANDS = {
     "ingest": cmd_ingest, "quality": cmd_quality, "evaluate": cmd_evaluate,
     "research": cmd_research, "backtest": cmd_backtest, "forecast": cmd_forecast,
+    "retrain": cmd_retrain, "cycle": cmd_cycle, "monitor": cmd_monitor, "models": cmd_models,
+    "schedule": cmd_schedule, "serve": cmd_serve,
 }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="wintrader")
     parser.add_argument("command", choices=list(COMMANDS))
-    parser.add_argument("--config", default="configs/default.yaml")
+    parser.add_argument("--config",
+                        default=os.environ.get("WINTRADER_CONFIG", "configs/default.yaml"))
+    parser.add_argument("--no-ingest", action="store_true",
+                        help="cycle: predict from stored data without downloading")
+    parser.add_argument("--with-scheduler", action="store_true",
+                        help="serve: also run the scheduled jobs in this process")
     parser.add_argument("--symbols", nargs="*", help="override data.symbols")
     parser.add_argument("--only", nargs="*", help="ingest/quality: limit to feed groups",
                         choices=["ohlcv", "derivatives", "onchain", "sentiment", "macro"])

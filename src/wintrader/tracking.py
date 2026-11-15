@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import math
+import os
 from collections.abc import Iterable
 from typing import Any
 
@@ -20,6 +21,11 @@ from wintrader.config import AppConfig
 
 log = logging.getLogger(__name__)
 _ID_COLUMNS = ("step", "variant", "model", "symbol", "horizon")
+
+
+def tracking_uri(cfg: AppConfig) -> str:
+    """MLFLOW_TRACKING_URI (set by the deployment) wins over the config file."""
+    return os.environ.get("MLFLOW_TRACKING_URI") or cfg.tracking.uri
 
 
 def feature_set_hash(names: Iterable[str]) -> str:
@@ -53,7 +59,7 @@ def log_rows(rows: list[dict[str, Any]], cfg: AppConfig, tags: dict[str, str]) -
         return 0
     import mlflow  # lazy: the rest of the package works without it
 
-    mlflow.set_tracking_uri(cfg.tracking.uri)
+    mlflow.set_tracking_uri(tracking_uri(cfg))
     mlflow.set_experiment(cfg.tracking.experiment)
     base = run_params(cfg)
     for row in rows:

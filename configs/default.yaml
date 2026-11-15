@@ -261,11 +261,15 @@ tracking:
   enabled: true
   uri: "sqlite:///mlflow.db"   # local; view with: mlflow ui --backend-store-uri sqlite:///mlflow.db
   experiment: wintrader
+  artifacts: mlartifacts       # registered model files (local store only; a server keeps its own)
 
 evaluation:
   # FINAL TEST SET: the last 9 months of data as of 2026-11-14. Fixed date on purpose,
   # so the boundary does not drift as new data arrives. Do not change.
   holdout_start: "2026-02-14"
+  # The holdout is the closed window [holdout_start, holdout_end). Data from holdout_end on
+  # did not exist when the holdout was defined: it is live data, scored only by monitoring.
+  holdout_end: "2026-11-15"
   holdout_log: results/holdout_access.log
   bars_per_year: 8760
   naive_vol_min_window: 24   # trailing window floor for the naive volatility baseline
@@ -296,3 +300,58 @@ backtest:
   chart_points: 400
   predictions_dir: reports/backtest   # cached out-of-sample predictions (not in git)
   report: results/backtest_report.html
+# ---------------------------------------------------------------------------------------
+# Phase 5: production. Secrets and endpoints come from the environment, never from here:
+#   MLFLOW_TRACKING_URI          overrides tracking.uri (set by docker-compose)
+#   WINTRADER_DISCORD_WEBHOOK    Discord webhook URL for alerts (optional)
+#   WINTRADER_TELEGRAM_TOKEN / WINTRADER_TELEGRAM_CHAT_ID   Telegram bot alerts (optional)
+production:
+  horizons: [1h, 4h, 1d, 1w]
+  model_name: "wintrader-{symbol}-{horizon}"
+  # Walk-forward validation behind the gates. "development" = data before the holdout
+  # only. "all" also validates on the holdout: set it only once the holdout is released.
+  validation_data: development
+  reference_rows: 4000
+  reference_sample: 1000
+  top_features: 5
+  gates:
+    min_effective_samples: 100
+    max_brier_excess: 0.0          # must be at least as good as the base rate
+    max_pinball_excess: 0.0        # (pinball - unconditional) / unconditional
+    coverage_tolerance: 0.05       # q10-q90 must cover 75% - 85%
+    max_ece: 0.03
+    forbid_leakage_flag: true
+    require_vol_beats_naive: false
+    require_beats_buy_hold: true         # backtest.primary strategy, after costs
+    require_beats_all_baselines: true
+    min_dsr: 0.5
+  rollback:
+    min_effective_samples: 50
+    brier_margin: 0.002            # vs the previous model's shadow predictions (or the base rate)
+
+serving:
+  host: "0.0.0.0"
+  port: 8000
+  serve_unapproved: false          # true: also serve models that failed the gates, marked approved=false
+  compute_on_request: true
+  stale_after_bars: 1.5            # prediction older than this many horizon bars is flagged stale
+
+scheduler:
+  bar_close_delay_s: 30
+  monitor_cron: "15 0 * * *"       # daily 00:15 UTC
+  retrain_cron: "30 1 * * sun"     # weekly, Sunday 01:30 UTC
+  misfire_grace_s: 600
+
+monitoring:
+  window_bars: 720                 # last 30 days of inputs vs the training reference
+  psi_bins: 10
+  psi_alert: 0.25
+  ks_alert: 0.20
+  max_drifted_share: 0.30          # slow features drift with the market regime; alert on the share
+  prediction_psi_alert: 0.25
+  min_effective_samples: 50
+  brier_tolerance: 0.01
+  ece_tolerance: 0.03
+  accuracy_tolerance: 0.05
+  report: reports/monitoring.json
+  alerts: {cooldown_hours: 6, timeout_s: 10, state: reports/alerts_state.json}

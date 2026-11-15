@@ -32,14 +32,30 @@ src/wintrader/
   targets.py                forward return, dead-zone direction, triple barrier, forward vol
   cv.py                     purged, embargoed walk-forward splits
   models/                   LightGBM: calibrated P(up), conformal quantiles, volatility
-  backtest.py               fees, slippage, funding
+  backtest.py               fees, slippage, funding, latency, trades, strategy statistics
   pipeline.py               walk-forward evaluation, live forecast
+  evaluation/               EVALUATE (see "Evaluation and backtesting engine" below)
+    engine.py                 walk-forward runs, sizing, baselines, forecast + strategy rows
+    robustness.py             per year / regime, Monte Carlo, sensitivity, Deflated Sharpe
+    report.py, assets/        self-contained HTML report
   leakage.py                assert_causal - truncation-invariance check for any feature
-  cli.py                    ingest | quality | evaluate | forecast
+  training.py               PRODUCE: validate -> gates -> fit on all data -> register -> promote
+  registry.py               MLflow model registry: versions, champion / previous / candidate
+  serve/                    SERVE
+    service.py                newest closed bar -> features -> logged predictions (+ SHAP)
+    api.py                    FastAPI: /predict/{symbol}, /health, /models
+  monitor/                  WATCH
+    drift.py                  PSI and KS against the reference frozen in the model
+    live.py                   prediction log, outcomes, live metrics, paper trading
+    alerts.py                 Discord / Telegram
+    run.py                    the monitoring job, including automatic rollback
+  scheduler.py              APScheduler: cycle at bar close, monitor daily, retrain weekly
+  research/                 studies on development data (see "Research studies")
+  cli.py                    ingest | quality | evaluate | research | backtest | forecast
 sql/timescale_schema.sql    schema for the TimescaleDB backend (not yet wired in)
 tests/                      leakage, alignment, gaps, ingest, CV, backtest
 notebooks/                  exploration only; nothing here is imported by the package
-(planned) src/wintrader/serve/   FastAPI service
+Dockerfile, docker-compose.yml, docker/   app image, MLflow image, database init
 ```
 
 ## Data flow
@@ -61,7 +77,12 @@ flowchart LR
     P --> F[Features<br/>causal, tested]
     F --> M[Models<br/>purged walk-forward]
     M --> BT[Backtest<br/>after costs]
-    M --> API[Serve<br/>planned]
+    M --> G{Gates}
+    G -- pass --> REG[(MLflow registry<br/>champion / previous)]
+    G -- fail --> CAND[candidate<br/>not served]
+    REG --> API[API + prediction log]
+    API --> MON[Monitoring<br/>drift, live vs backtest]
+    MON -- worse live --> REG
 ```
 
 ## The point-in-time rule
@@ -208,6 +229,74 @@ its parameters, metrics, a hash of its feature set and a version stamp of the da
 ```bash
 .venv\Scripts\mlflow ui --backend-store-uri sqlite:///mlflow.db
 ```
+
+## Evaluation and backtesting engine
+
+`python -m wintrader backtest` runs on development data, writes `results/backtest_*.csv`
+and `results/backtest_report.html` (one file, opens offline). `--reuse` rebuilds the
+tables and the report from cached predictions in `reports/backtest/` without retraining.
+
+| Part | What it does |
+|---|---|
+| Windows | every horizon is predicted twice, with a rolling (`cv.max_train_bars`) and an expanding training window, over identical purged + embargoed test blocks |
+| Forecast metrics | accuracy, balanced accuracy, F1, AUC, Brier, log loss, ECE; pinball loss and q10-q90 coverage; MAE/RMSE of the median vs a zero forecast; volatility QLIKE/MAE/RMSE vs trailing volatility. Each is paired with its naive baseline and flagged if it does not beat it |
+| Simulation | long/short when \|P(up) - 0.5\| exceeds a threshold; unit size or volatility-target size (target / predicted volatility, capped, never levered); each signal held for the horizon as overlapping sub-positions; filled one bar late; taker fee + slippage per side; stored funding rates, signed |
+| Strategy metrics | CAGR, Sharpe, Sortino, Calmar, max drawdown, win rate and profit factor over trades, turnover, exposure |
+| Baselines | spot buy-and-hold (no funding), volatility-targeted buy-and-hold, MA crossover, reversal, random - same bars, same costs, same latency |
+| Robustness | per calendar year; per market regime (trailing 90-day return: bull / sideways / bear); Monte Carlo over trades (reordering for drawdown, bootstrap for return); grid of entry thresholds x fees |
+| Multiple testing | Deflated Sharpe Ratio with the trial count = every variant simulated here + every variant of the earlier research studies |
+
+Choices worth knowing:
+
+- **One primary configuration** (`backtest.primary`) carries the verdict. It was fixed
+  before any result existed. The threshold/fee/window/sizing grids are sensitivity
+  analysis: nothing is selected from them, and each variant still counts as a trial.
+- **Funding is signed.** A short receives a positive funding rate. This is realistic
+  but less conservative than the flat charge on \|position\| used by the research
+  studies; bars without a stored rate still get the flat charge.
+- **Buy-and-hold is spot**, so it pays no funding: the harder benchmark.
+- **A trade** is a run of bars on one side of the market. With overlapping
+  sub-positions there is no cleaner unit; win rate and profit factor depend on it.
+- **Monte Carlo treats trades as independent.** Losing streaks that cluster in a
+  regime are broken up by the resampling, so its drawdowns are optimistic.
+- **Feature importance** in the report is split gain on each fold's training rows:
+  what the model used, not evidence that a feature predicts out of sample.
+
+## Production loop
+
+```
+bar close ──> ingest ──> features (full history, same code as training)
+                              │
+                              ├─> champion  ──> prediction log ──> API
+                              ├─> previous  ──> shadow log      (rollback comparison)
+                              └─> candidate ──> candidate log   (paper tracking only)
+
+daily   ──> monitoring: stale feeds · feature PSI/KS · P(up) PSI · live vs backtest
+                        · rollback if the champion is worse live · alerts
+weekly  ──> retrain: walk-forward validation ─> gates ─> fit on all data ─> register
+                     ─> promote (pass) or keep as candidate (fail)
+```
+
+Decisions:
+
+- **Three data scopes, never mixed.** Validation behind the gates: development data.
+  Production fit: all data (logged, no evaluation). Live scoring: only predictions
+  stamped at or after `evaluation.holdout_end`. The holdout window itself is scored by
+  nothing until it is released.
+- **The prediction log is write-once.** It uses the same store as market data, which
+  never overwrites an existing event time, so live performance is computed from what
+  the system actually said at the time.
+- **No train/serve skew.** Serving builds features with the training code on the full
+  stored history; a model refuses to predict if any of its features is missing.
+- **Rollback is judged on live data only**, on the same bars for both models, and waits
+  for `production.rollback.min_effective_samples` (resolved predictions divided by the
+  horizon, because overlapping outcomes are not independent).
+- **While the holdout is locked, retraining cannot change the gate verdict** (the
+  validation data is frozen); it refreshes the fitted model. Set
+  `production.validation_data: all` after releasing the holdout to validate on
+  everything.
+- **Drift alerts are on the share of drifted features**, with PSI and KS both required:
+  slow features move with the market regime and one drifting feature is normal.
 
 ## Adding a feed
 

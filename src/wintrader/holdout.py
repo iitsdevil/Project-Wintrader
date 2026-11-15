@@ -32,6 +32,16 @@ def holdout_start(cfg: AppConfig) -> pd.Timestamp:
     return pd.Timestamp(cfg.evaluation.holdout_start, tz="UTC")
 
 
+def holdout_end(cfg: AppConfig) -> pd.Timestamp:
+    return pd.Timestamp(cfg.evaluation.holdout_end, tz="UTC")
+
+
+def live_only(frame: pd.DataFrame, cfg: AppConfig) -> pd.DataFrame:
+    """Rows made after the holdout window closed. Monitoring scores these and nothing
+    else, so live performance tracking can never back-score the locked months."""
+    return frame[frame.index >= holdout_end(cfg)]
+
+
 def development_inputs(inputs: FeatureInputs, cfg: AppConfig) -> FeatureInputs:
     """Inputs as they were known just before the holdout began. Labels whose outcome
     would fall inside the holdout become NaN because those prices are simply absent."""
@@ -56,13 +66,21 @@ def guard_development(index: pd.Index, cfg: AppConfig, what: str = "data") -> No
 
 
 @contextmanager
-def holdout_access(cfg: AppConfig, purpose: str) -> Iterator[None]:
-    """Deliberately open the holdout. Every use is recorded in the audit log."""
+def holdout_access(cfg: AppConfig, purpose: str, daily: bool = False) -> Iterator[None]:
+    """Deliberately open the holdout. Every use is recorded in the audit log.
+
+    ``daily``: for routine production jobs that run every bar (fitting on / computing
+    features from the newest data, with no evaluation) the same purpose is written at
+    most once per UTC day, so the log stays readable."""
     path = cfg.evaluation.holdout_log
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", encoding="utf-8") as fh:
-        fh.write(f"{pd.Timestamp.now(tz='UTC').isoformat()}\t{purpose}\n")
-    log.warning("FINAL-TEST HOLDOUT OPENED for: %s (logged to %s)", purpose, path)
+    now = pd.Timestamp.now(tz="UTC")
+    seen = path.read_text(encoding="utf-8").splitlines() if daily and path.exists() else []
+    if not any(line.startswith(f"{now:%Y-%m-%d}") and line.endswith(f"\t{purpose}")
+               for line in seen):
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(f"{now.isoformat()}\t{purpose}\n")
+        log.warning("FINAL-TEST HOLDOUT OPENED for: %s (logged to %s)", purpose, path)
     _unlocked_for.append(purpose)
     try:
         yield

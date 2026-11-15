@@ -1,0 +1,92 @@
+# Wintrader stack: database, MLflow (tracking + model registry), API, scheduler.
+#
+#   cp .env.example .env        # set POSTGRES_PASSWORD (and alert targets, optional)
+#   docker compose build
+#   docker compose up -d db mlflow
+#   docker compose run --rm scheduler ingest      # first download (several minutes)
+#   docker compose run --rm scheduler retrain     # validate, apply gates, register models
+#   docker compose up -d                          # API on :8000, MLflow UI on :5000
+#
+# Ports are bound to localhost only. Put a reverse proxy with authentication in front
+# before exposing anything: neither the API nor MLflow has authentication of its own.
+
+x-app: &app
+  build: .
+  image: wintrader:latest
+  restart: unless-stopped
+  environment:
+    MLFLOW_TRACKING_URI: http://mlflow:5000
+    WINTRADER_CONFIG: /app/configs/default.yaml
+    WINTRADER_DISCORD_WEBHOOK: ${WINTRADER_DISCORD_WEBHOOK:-}
+    WINTRADER_TELEGRAM_TOKEN: ${WINTRADER_TELEGRAM_TOKEN:-}
+    WINTRADER_TELEGRAM_CHAT_ID: ${WINTRADER_TELEGRAM_CHAT_ID:-}
+  volumes:
+    - market-data:/app/data          # Parquet store: market data and the prediction log
+    - reports:/app/reports
+    - results:/app/results           # includes the holdout audit log
+    - ./configs:/app/configs:ro
+  depends_on:
+    mlflow:
+      condition: service_healthy
+
+services:
+  db:
+    image: timescale/timescaledb:latest-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: wintrader
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: wintrader
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wintrader -d mlflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  mlflow:
+    build:
+      context: .
+      dockerfile: docker/mlflow.Dockerfile
+    image: wintrader-mlflow:latest
+    restart: unless-stopped
+    command: >
+      mlflow server
+      --backend-store-uri postgresql://wintrader:${POSTGRES_PASSWORD}@db:5432/mlflow
+      --artifacts-destination /mlartifacts
+      --serve-artifacts
+      --host 0.0.0.0 --port 5000
+      --allowed-hosts mlflow:5000,localhost:5000,127.0.0.1:5000
+    volumes:
+      - mlflow-artifacts:/mlartifacts
+    ports:
+      - "127.0.0.1:5000:5000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  api:
+    <<: *app
+    command: ["serve"]
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  scheduler:
+    <<: *app
+    command: ["schedule"]
+    healthcheck:
+      disable: true                  # no HTTP server in this container
+
+volumes:
+  db-data:
+  mlflow-artifacts:
+  market-data:
+  reports:
+  results:

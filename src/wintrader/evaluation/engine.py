@@ -8,6 +8,8 @@ about a position depends on data after its decision bar.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +34,7 @@ from wintrader.features.inputs import FeatureInputs
 from wintrader.holdout import guard_development
 from wintrader.models.gbm import quantile_columns
 from wintrader.pipeline import make_dataset, walk_forward_predictions
+from wintrader.tracking import data_version
 
 log = logging.getLogger(__name__)
 SPOT_BASELINES = ("buy_hold", "buy_hold_vol_target")  # held in spot: no funding
@@ -86,7 +89,20 @@ def _run_path(cfg: AppConfig, symbol: str, horizon: str, window: str, what: str)
     return Path(cfg.backtest.predictions_dir) / tag
 
 
-def save_runs(runs: list[Run], cfg: AppConfig) -> None:
+def run_fingerprint(inputs: FeatureInputs, cfg: AppConfig) -> str:
+    """Identifies what a set of cached predictions was computed from: the price history
+    and every setting that shapes features, labels, folds or models."""
+    parts = [cfg.features, cfg.targets, cfg.cv, cfg.model]
+    text = data_version(inputs.ohlcv) + json.dumps(
+        [p.model_dump(mode="json") for p in parts], sort_keys=True)
+    return hashlib.sha1(text.encode()).hexdigest()[:16]
+
+
+def _meta_path(cfg: AppConfig, symbol: str) -> Path:
+    return Path(cfg.backtest.predictions_dir) / f"{symbol.replace('/', '-')}_meta.json"
+
+
+def save_runs(runs: list[Run], cfg: AppConfig, fingerprint: str) -> None:
     for r in runs:
         path = _run_path(cfg, r.symbol, r.horizon, r.window, "preds")
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -94,10 +110,18 @@ def save_runs(runs: list[Run], cfg: AppConfig) -> None:
         imp = r.importance.copy()
         imp.index = imp.index.astype(str)
         imp.to_parquet(_run_path(cfg, r.symbol, r.horizon, r.window, "importance"))
+    for symbol in {r.symbol for r in runs}:
+        _meta_path(cfg, symbol).write_text(json.dumps({"fingerprint": fingerprint}),
+                                           encoding="utf-8")
 
 
-def load_runs(cfg: AppConfig, symbol: str) -> list[Run] | None:
-    """Cached predictions of an earlier run, or None if any are missing."""
+def load_runs(cfg: AppConfig, symbol: str, fingerprint: str) -> list[Run] | None:
+    """Cached predictions of an earlier run, or None if any are missing or were
+    computed from different data or settings."""
+    meta = _meta_path(cfg, symbol)
+    if not meta.exists() or json.loads(meta.read_text(encoding="utf-8")).get(
+            "fingerprint") != fingerprint:
+        return None
     runs = []
     for window in cfg.backtest.windows:
         for name in cfg.backtest.horizons:

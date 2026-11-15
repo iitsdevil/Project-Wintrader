@@ -24,6 +24,7 @@ from wintrader.evaluation.engine import (
     model_position,
     predict_symbol,
     reliability,
+    run_fingerprint,
     save_runs,
     simulate,
     simulate_baselines,
@@ -111,10 +112,11 @@ def run(cfg: AppConfig, symbols: list[str], load: Callable[[str], FeatureInputs]
     for symbol in symbols:
         inputs = load(symbol)
         market = market_from_inputs(inputs, cfg)
-        runs = load_runs(cfg, symbol) if reuse else None
+        fingerprint = run_fingerprint(inputs, cfg)
+        runs = load_runs(cfg, symbol, fingerprint) if reuse else None
         if runs is None:
             runs = predict_symbol(inputs, cfg, symbol)
-            save_runs(runs, cfg)
+            save_runs(runs, cfg, fingerprint)
         versions[symbol] = data_version(inputs.ohlcv)
         spans += [runs[0].preds.index[0], runs[0].preds.index[-1]]
         for name, rows in evaluate_runs(runs, market, cfg).items():

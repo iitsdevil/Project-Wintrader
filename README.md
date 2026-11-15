@@ -9,7 +9,7 @@ Design and data-flow diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ```bash
 python -m venv .venv
-.venv\Scripts\python -m pip install -e ".[dev,research]"
+.venv\Scripts\python -m pip install -e ".[dev,research,serve]"
 ```
 
 ## Use
@@ -19,6 +19,7 @@ python -m venv .venv
 .venv\Scripts\python -m wintrader quality    # quality report only
 .venv\Scripts\python -m wintrader evaluate   # walk-forward, out-of-sample, after costs
 .venv\Scripts\python -m wintrader research --step models     # see docs/ARCHITECTURE.md for all steps
+.venv\Scripts\python -m wintrader backtest   # full evaluation + HTML report (add --reuse to skip training)
 .venv\Scripts\python -m wintrader forecast   # forecast from the latest closed bar
 .venv\Scripts\python -m pytest               # includes leakage and alignment tests
 ```
@@ -29,6 +30,97 @@ groups; `--symbols BTC/USDT` limits the assets. All parameters are in `configs/d
 Open interest and long/short ratio are only served by Binance for the last 30 days, so
 their history builds up from the first run: run `ingest` at least every few weeks
 (ideally on a schedule) or those series will have holes.
+
+## Production
+
+Commands (all take `--config` or the `WINTRADER_CONFIG` environment variable):
+
+| Command | What it does |
+|---|---|
+| `retrain` | walk-forward validation, evaluation gates, fit on all data, register in MLflow, promote if every gate passes |
+| `cycle` | one bar-close cycle: ingest, features, predictions for every horizon whose bar just closed (`--no-ingest` to skip the download) |
+| `monitor` | feed staleness, feature / prediction / calibration drift, live vs backtest, rollback, alerts |
+| `schedule` | runs `cycle` at every bar close, `monitor` daily and `retrain` weekly |
+| `serve` | HTTP API (`--with-scheduler` to run the jobs in the same process) |
+| `models` | registered versions, their role and gate results |
+
+### Run it with Docker
+
+```bash
+cp .env.example .env
+```
+
+Set `POSTGRES_PASSWORD` in `.env` (and, optionally, the alert targets), then:
+
+```bash
+docker compose build
+```
+
+```bash
+docker compose up -d db mlflow
+```
+
+```bash
+docker compose run --rm scheduler ingest
+```
+
+```bash
+docker compose run --rm scheduler retrain
+```
+
+```bash
+docker compose up -d
+```
+
+The API is on http://localhost:8000 (interactive docs at `/docs`), the MLflow UI on
+http://localhost:5000. Both are bound to localhost and have no authentication: put a
+reverse proxy with authentication in front before exposing them.
+
+### Run it without Docker
+
+```bash
+.venv\Scripts\python -m wintrader retrain
+```
+
+```bash
+.venv\Scripts\python -m wintrader serve --with-scheduler
+```
+
+Models then live in `mlflow.db` + `mlartifacts/` next to the project.
+
+### API
+
+`GET /predict/{symbol}?horizon=4h` (symbol as `BTC-USDT` or `BTCUSDT`) returns P(up),
+q10/q50/q90 of the log return, forecast volatility, regime, confidence, the top SHAP
+contributions to the direction model, the model version and whether it passed the
+gates, the bar the forecast was made from (`as_of`) and a `stale` flag.
+`GET /health` reports data freshness, registry reachability and the last monitoring
+run. `GET /models` lists every registered version.
+
+### Gates, promotion, rollback
+
+- Gates are in `production.gates`. A model must beat the base rate (Brier), the
+  unconditional quantiles (pinball), be calibrated, cover ~80% with q10-q90, and its
+  strategy must beat buy-and-hold and the naive baselines after costs with a Deflated
+  Sharpe Ratio of at least 0.5 across every variant ever tried.
+- A model that passes becomes `champion`; the old champion becomes `previous` and keeps
+  predicting in shadow. A model that fails is registered as `candidate` and is **not
+  served**: `/predict` answers 409 with the list of failed gates. Set
+  `serving.serve_unapproved: true` to serve it anyway, marked `approved: false`.
+- Monitoring compares the champion's live Brier score with the previous model's on the
+  same bars (or with the base rate) and rolls back automatically when it is worse by
+  `production.rollback.brier_margin` after enough resolved predictions.
+- Gate validation uses development data only while the final-test holdout is locked.
+  The production fit uses all data and is recorded in `results/holdout_access.log`.
+  Live monitoring scores only predictions made after `evaluation.holdout_end`.
+
+### Alerts
+
+Set `WINTRADER_DISCORD_WEBHOOK`, or `WINTRADER_TELEGRAM_TOKEN` and
+`WINTRADER_TELEGRAM_CHAT_ID`, in the environment (`.env` for Docker). Without them
+alerts are written to the log only. Alerts fire for stale or failing feeds, feature
+drift, a shifted P(up) distribution, live performance worse than the backtest, a
+rollback, and a failed scheduled job.
 
 ## Leakage rules and where they are enforced
 
@@ -47,6 +139,12 @@ their history builds up from the first run: run `ingest` at least every few week
 | Training labels never overlap the test block | `cv.py` (purge = horizon, plus embargo) | `tests/test_cv.py` |
 | Calibration fitted inside the training fold only | `cv.py` fit/calib slices, `models/gbm.py` | fold-order assertions |
 | A position cannot earn the bar that produced it | `backtest.py` | `test_signal_cannot_profit_from_its_own_bar` |
+| An order is filled one bar after its signal | `backtest.py` (`lag`), `backtest.latency_bars` | `test_one_bar_latency_delays_the_first_earning_bar` |
+| Position size uses only the forecast of its own bar | `evaluation/engine.py` | `test_model_position_uses_only_its_own_row` |
+| Bull/bear/sideways label is known before the bar starts | `evaluation/robustness.py` | `test_market_regime_is_known_before_the_bar_and_labels_trends` |
+| Only predictions made after the holdout window are scored live | `holdout.live_only`, `monitor/live.py` | `test_only_predictions_made_after_the_holdout_window_are_scored` |
+| A logged forecast cannot be changed afterwards | `store/parquet.py` (first write wins) | `test_prediction_is_logged_once_and_served_with_all_fields` |
+| Serving uses exactly the training features | `registry.ModelBundle.predict` | `test_shap_contributions_add_up_to_the_models_log_odds` |
 | Too-good results are flagged | `pipeline.py` (`suspected_leakage`) | random-walk canary + planted-leak control |
 
 New feature functions should be checked with `wintrader.leakage.assert_causal`.
@@ -55,5 +153,5 @@ New feature functions should be checked with `wintrader.leakage.assert_causal`.
 
 Training on the dead-zone / triple-barrier labels; liquidations, exchange net flows, BTC
 dominance and buy/sell volume imbalance (no free keyless source); Reddit/news sentiment;
-TimescaleDB backend;
-sequence models; Optuna tuning; MLflow tracking; FastAPI serving.
+TimescaleDB backend for market data (the compose database serves MLflow only; market
+data and the prediction log are Parquet files on a volume); API authentication.

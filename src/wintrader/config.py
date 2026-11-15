@@ -281,10 +281,12 @@ class TrackingConfig(_Strict):
     enabled: bool
     uri: str
     experiment: str
+    artifacts: Path  # model files, when the tracking store is local (not an MLflow server)
 
 
 class EvaluationConfig(_Strict):
     holdout_start: str  # everything from this UTC date on is the locked final test set
+    holdout_end: str  # first instant AFTER the holdout window; later data is live data
     holdout_log: Path
     bars_per_year: int
     naive_vol_min_window: int = Field(gt=0)
@@ -341,6 +343,73 @@ class BacktestConfig(_Strict):
         if p.entry_band not in self.entry_bands:
             raise ValueError("backtest.primary.entry_band must be in backtest.entry_bands")
         return self
+
+
+class GateConfig(_Strict):
+    """A model is promoted only if its walk-forward validation passes every gate."""
+
+    min_effective_samples: float = Field(gt=0)  # out-of-sample rows / horizon
+    max_brier_excess: float  # Brier minus base-rate Brier must be <= this
+    max_pinball_excess: float  # pinball minus unconditional-quantile pinball, relative
+    coverage_tolerance: float = Field(gt=0)  # |q10-q90 coverage - nominal|
+    max_ece: float = Field(gt=0)
+    forbid_leakage_flag: bool
+    require_vol_beats_naive: bool
+    require_beats_buy_hold: bool
+    require_beats_all_baselines: bool
+    min_dsr: float = Field(ge=0, le=1)
+
+
+class RollbackConfig(_Strict):
+    min_effective_samples: float = Field(gt=0)  # resolved live predictions / horizon
+    brier_margin: float = Field(ge=0)  # champion worse than its comparison by more than this
+
+
+class ProductionConfig(_Strict):
+    horizons: list[str]
+    model_name: str  # template with {symbol} and {horizon}
+    validation_data: Literal["development", "all"]  # "all" opens the holdout (logged)
+    reference_rows: int = Field(gt=100)  # newest training rows describing "normal" inputs
+    reference_sample: int = Field(gt=10)  # rows kept for the KS test
+    top_features: int = Field(gt=0)  # SHAP contributors returned with each prediction
+    gates: GateConfig
+    rollback: RollbackConfig
+
+
+class ServingConfig(_Strict):
+    host: str
+    port: int
+    serve_unapproved: bool  # also serve models that failed the gates (marked as such)
+    compute_on_request: bool  # compute a prediction if the scheduler has not logged one
+    stale_after_bars: float = Field(gt=0)
+
+
+class SchedulerConfig(_Strict):
+    bar_close_delay_s: int = Field(ge=0, lt=60)  # wait for the exchange to finalise the bar
+    monitor_cron: str
+    retrain_cron: str
+    misfire_grace_s: int = Field(gt=0)
+
+
+class AlertConfig(_Strict):
+    cooldown_hours: float = Field(ge=0)  # the same alert is not repeated within this time
+    timeout_s: float = Field(gt=0)
+    state: Path
+
+
+class MonitoringConfig(_Strict):
+    window_bars: int = Field(gt=10)  # recent bars compared with the training reference
+    psi_bins: int = Field(gt=2)
+    psi_alert: float = Field(gt=0)
+    ks_alert: float = Field(gt=0, lt=1)
+    max_drifted_share: float = Field(gt=0, le=1)  # alert if more features than this drift
+    prediction_psi_alert: float = Field(gt=0)
+    min_effective_samples: float = Field(gt=0)  # resolved live predictions before judging
+    brier_tolerance: float = Field(ge=0)  # live Brier may exceed the backtest by this
+    ece_tolerance: float = Field(ge=0)
+    accuracy_tolerance: float = Field(ge=0)
+    report: Path
+    alerts: AlertConfig
 
 
 class HttpConfig(_Strict):
@@ -419,6 +488,10 @@ class AppConfig(_Strict):
     tracking: TrackingConfig
     evaluation: EvaluationConfig
     backtest: BacktestConfig
+    production: ProductionConfig
+    serving: ServingConfig
+    scheduler: SchedulerConfig
+    monitoring: MonitoringConfig
 
 
 def load_config(path: str | Path) -> AppConfig:
