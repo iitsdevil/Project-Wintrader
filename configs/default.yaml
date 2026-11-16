@@ -30,6 +30,10 @@ ingest:
     perp_ohlcv_timeframes: [1h]        # perpetual prices, for the spot/perp basis
     period: 1h               # open interest and long/short ratio sampling
     stale_after: 12h
+  taker_flow:                # buyer- vs seller-initiated volume per bar (full history)
+    enabled: true
+    timeframe: 1h
+    endpoints: {binance: publicGetKlines, binanceusdm: fapiPublicGetKlines}
   onchain:
     blockchain_info_charts:  # BTC only
       active_addresses: n-unique-addresses
@@ -126,6 +130,15 @@ features:
     use_open_interest: false   # Binance serves only 30 days of history; enable once enough
     oi_windows: [24]           # has accumulated locally
     max_age: 1d
+  # Order flow is NOT in `groups` above: the ablation (research --step orderflow) did
+  # not justify it yet. Add "orderflow" to `groups` to switch it on.
+  orderflow:
+    exchange: binance
+    perp_exchange: binanceusdm
+    windows: [6, 24, 168]
+    z_window: 168
+    gap_window: 24
+    max_age: 3h
   external:
     max_age: 5d                # a value older than this is treated as missing
     series:
@@ -227,6 +240,18 @@ research:
   dead_zone_k: [0.25, 0.5, 1.0]
   trade_thresholds: [0.40, 0.45, 0.50, 0.55, 0.60]
   garch_scale: 100.0
+  orderflow_horizons: [1h, 4h, 1d]
+  # CLOSED: single-asset direction tuning (789 trials, no edge; docs/RESEARCH_LOG.md).
+  # The studies in research/archive refuse to run while this is false. Setting it
+  # to true is the owner's explicit override; log the run and its trial count.
+  allow_single_asset_direction_tuning: false
+  # Trade-less rules tested on the cached out-of-sample forecasts (fixed in advance;
+  # every combination counts as a trial). enter=exit means no hysteresis.
+  execution:
+    bands: [[0.02, 0.02], [0.02, 0.0], [0.05, 0.05], [0.05, 0.0]]
+    min_hold_bars: [0, 6, 24]
+    cost_multiples: [0.0, 1.0]
+    min_prior_folds: 3
 
 modeling:
   logistic_c: 0.1              # inverse L2 strength of the logistic-regression baseline
@@ -315,16 +340,22 @@ production:
   reference_sample: 1000
   top_features: 5
   gates:
-    min_effective_samples: 100
-    max_brier_excess: 0.0          # must be at least as good as the base rate
-    max_pinball_excess: 0.0        # (pinball - unconditional) / unconditional
-    coverage_tolerance: 0.05       # q10-q90 must cover 75% - 85%
-    max_ece: 0.03
-    forbid_leakage_flag: true
-    require_vol_beats_naive: false
-    require_beats_buy_hold: true         # backtest.primary strategy, after costs
-    require_beats_all_baselines: true
-    min_dsr: 0.5
+    # Forecast quality: a model that passes all of these is promoted and served as a
+    # calibrated forecast.
+    forecast:
+      min_effective_samples: 100
+      max_brier_excess: 0.0          # must be at least as good as the base rate
+      max_pinball_excess: 0.0        # (pinball - unconditional) / unconditional
+      coverage_tolerance: 0.05       # q10-q90 must cover 75% - 85%
+      max_ece: 0.03
+      forbid_leakage_flag: true
+      require_vol_beats_naive: false
+    # Trading edge: never decides promotion. A served model that fails any of these
+    # is labelled "no demonstrated trading edge" everywhere it appears.
+    trading:
+      require_beats_buy_hold: true         # backtest.primary strategy, after costs
+      require_beats_all_baselines: true
+      min_dsr: 0.5
   rollback:
     min_effective_samples: 50
     brier_margin: 0.002            # vs the previous model's shadow predictions (or the base rate)
@@ -340,7 +371,24 @@ scheduler:
   bar_close_delay_s: 30
   monitor_cron: "15 0 * * *"       # daily 00:15 UTC
   retrain_cron: "30 1 * * sun"     # weekly, Sunday 01:30 UTC
+  heartbeat_cron: "0 8 * * *"      # daily status message, 08:00 UTC
+  backup_cron: "30 2 * * *"        # nightly, 02:30 UTC
+  watchdog_minutes: 15
   misfire_grace_s: 600
+
+# Operations. WINTRADER_HEALTHCHECK_URL (environment, optional) is pinged after every
+# successful cycle: point it at a dead-man's switch such as healthchecks.io.
+ops:
+  status: reports/status.json
+  max_cycle_age_min: 75            # an hourly cycle that is 15 minutes late
+  disk_alert_pct: 85
+  ping_timeout_s: 10
+  backup:
+    dir: backups                   # use another disk or machine (Docker: the ./backups mount)
+    keep: 14
+    # mlflow.db and mlartifacts exist only without Docker; there the registry lives in
+    # PostgreSQL and is dumped by the `backup` service.
+    include: [data, results, reports, mlflow.db, mlartifacts]
 
 monitoring:
   window_bars: 720                 # last 30 days of inputs vs the training reference

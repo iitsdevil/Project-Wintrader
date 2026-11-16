@@ -92,9 +92,10 @@ def _run_path(cfg: AppConfig, symbol: str, horizon: str, window: str, what: str)
 def run_fingerprint(inputs: FeatureInputs, cfg: AppConfig) -> str:
     """Identifies what a set of cached predictions was computed from: the price history
     and every setting that shapes features, labels, folds or models."""
-    parts = [cfg.features, cfg.targets, cfg.cv, cfg.model]
-    text = data_version(inputs.ohlcv) + json.dumps(
-        [p.model_dump(mode="json") for p in parts], sort_keys=True)
+    parts = [p.model_dump(mode="json") for p in (cfg.features, cfg.targets, cfg.cv, cfg.model)]
+    if "orderflow" not in cfg.features.groups:
+        parts[0].pop("orderflow")  # settings of a group that is switched off shape nothing
+    text = data_version(inputs.ohlcv) + json.dumps(parts, sort_keys=True)
     return hashlib.sha1(text.encode()).hexdigest()[:16]
 
 

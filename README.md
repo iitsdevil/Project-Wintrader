@@ -5,6 +5,20 @@ regime/confidence label per asset and horizon (1h, 4h, 1d, 1w).
 
 Design and data-flow diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Status: v1.0
+
+- **Served:** five calibrated forecasts (BTC 1h and 4h, SOL 1h and 4h, JUP 1h). Each has
+  a card with its version, feature-set hash, data range and gate results:
+  [docs/model_cards/MODEL_CARD.md](docs/model_cards/MODEL_CARD.md).
+- **No trading edge.** No model beats the baselines after costs. Every served forecast
+  says so in the API, the CLI and the dashboard.
+- **Research:** 789 trials so far, all logged in
+  [docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md). Single-asset direction tuning is closed
+  and blocked by `research.allow_single_asset_direction_tuning: false`. Append every
+  new experiment and its trial count to that log.
+- **Final-test holdout** (2026-02-14 to 2026-11-15): locked, never evaluated.
+- **CI:** ruff, mypy and the test suite run on every push (`.github/workflows/ci.yml`).
+
 ## Setup
 
 ```bash
@@ -18,18 +32,21 @@ python -m venv .venv
 .venv\Scripts\python -m wintrader ingest     # download/extend every feed, then quality report
 .venv\Scripts\python -m wintrader quality    # quality report only
 .venv\Scripts\python -m wintrader evaluate   # walk-forward, out-of-sample, after costs
-.venv\Scripts\python -m wintrader research --step models     # see docs/ARCHITECTURE.md for all steps
+.venv\Scripts\python -m wintrader research --step volatility # most steps are closed: docs/RESEARCH_LOG.md
 .venv\Scripts\python -m wintrader backtest   # full evaluation + HTML report (add --reuse to skip training)
-.venv\Scripts\python -m wintrader forecast   # forecast from the latest closed bar
 .venv\Scripts\python -m pytest               # includes leakage and alignment tests
 ```
 
-`--only ohlcv derivatives onchain sentiment macro` limits `ingest`/`quality` to some feed
+`--only ohlcv derivatives orderflow onchain sentiment macro` limits `ingest`/`quality` to some feed
 groups; `--symbols BTC/USDT` limits the assets. All parameters are in `configs/default.yaml`.
 
 Open interest and long/short ratio are only served by Binance for the last 30 days, so
 their history builds up from the first run: run `ingest` at least every few weeks
 (ideally on a schedule) or those series will have holes.
+
+The `orderflow` feed (taker buy/sell volume per bar, spot and perpetual) is ingested
+but its feature group is switched off: on development data it did not improve the
+forecasts (see `docs/ARCHITECTURE.md`). Add `orderflow` to `features.groups` to use it.
 
 ## Production
 
@@ -51,7 +68,13 @@ Commands (all take `--config` or the `WINTRADER_CONFIG` environment variable):
 cp .env.example .env
 ```
 
-Set `POSTGRES_PASSWORD` in `.env` (and, optionally, the alert targets), then:
+Set `POSTGRES_PASSWORD` in `.env`, and the Telegram and health-check values described
+under "Alerts" below. `.env` is git-ignored: secrets never go into the repository.
+On Linux, make the backup folder writable for the container user first:
+
+```bash
+mkdir -p backups && sudo chown 1000:1000 backups
+```
 
 ```bash
 docker compose build
@@ -78,6 +101,28 @@ http://localhost:8501 and the MLflow UI on http://localhost:5000. All are bound 
 localhost and have no authentication: put a reverse proxy with authentication in front
 before exposing them.
 
+Check that everything is up and what ran last:
+
+```bash
+docker compose ps
+```
+
+```bash
+docker compose exec scheduler python -m wintrader status
+```
+
+```bash
+docker compose logs --tail 50 scheduler
+```
+
+Every service has `restart: unless-stopped`, so the stack comes back by itself after a
+crash or a reboot (enable the Docker service at boot: `sudo systemctl enable docker`).
+Logs rotate at 10 MB, five files per service. State lives in named volumes
+(`market-data`, `results`, `reports`, `db-data`, `mlflow-artifacts`).
+
+> The Docker stack has not yet been run end to end on a machine with Docker; the
+> commands above are the intended procedure. See "Operations" for what is tested.
+
 ### Run it without Docker
 
 ```bash
@@ -89,6 +134,23 @@ before exposing them.
 ```
 
 Models then live in `mlflow.db` + `mlartifacts/` next to the project.
+
+### Keep live data running on Windows
+
+```bash
+powershell -File scripts\install_scheduler_task.ps1
+```
+
+This registers a per-user task, "Wintrader Scheduler", that starts
+`scripts\run_scheduler.cmd` at logon. The launcher runs `wintrader schedule` and
+restarts it a minute after any exit; the application log is `logs\wintrader.log`
+(rotated, five files of 5 MB). The task shows a console window, and closing that
+window stops the scheduler: this is a stopgap until the Docker stack runs on an
+always-on machine. Nothing
+runs while the PC is asleep or off: price bars are back-filled on the next cycle,
+but open interest and long/short ratio older than 30 days are lost. Run only one
+scheduler at a time. Remove the task with
+`Unregister-ScheduledTask -TaskName "Wintrader Scheduler"`.
 
 ### Dashboard
 
@@ -115,12 +177,20 @@ run. `GET /models` lists every registered version.
 
 ### Gates, promotion, rollback
 
-- Gates are in `production.gates`. A model must beat the base rate (Brier), the
-  unconditional quantiles (pinball), be calibrated, cover ~80% with q10-q90, and its
-  strategy must beat buy-and-hold and the naive baselines after costs with a Deflated
-  Sharpe Ratio of at least 0.5 across every variant ever tried.
-- A model that passes becomes `champion`; the old champion becomes `previous` and keeps
-  predicting in shadow. A model that fails is registered as `candidate` and is **not
+- Gates are in `production.gates`, in two sets that answer different questions.
+  - `forecast`: is this a trustworthy probabilistic forecast? The model must beat the
+    base rate (Brier) and the unconditional quantiles (pinball), be calibrated, cover
+    ~80% with q10-q90 and carry no leakage flag. These gates decide promotion.
+  - `trading`: does trading the forecast pay? The primary strategy must beat
+    buy-and-hold and the naive baselines after costs with a Deflated Sharpe Ratio of
+    at least 0.5 across every variant ever tried. These gates never decide promotion;
+    they set `trading_edge`.
+- A model that passes the forecast gates becomes `champion` (`approved: true`); the old
+  champion becomes `previous` and keeps predicting in shadow. If it fails a trading
+  gate it is still served, with `trading_edge: false`, the failed gates listed and a
+  warning in every response and on the dashboard: a calibrated forecast is not a
+  profitable strategy.
+- A model that fails a forecast gate is registered as `candidate` and is **not
   served**: `/predict` answers 409 with the list of failed gates. Set
   `serving.serve_unapproved: true` to serve it anyway, marked `approved: false`.
 - Monitoring compares the champion's live Brier score with the previous model's on the
@@ -132,18 +202,82 @@ run. `GET /models` lists every registered version.
 
 ### Alerts
 
-Set `WINTRADER_DISCORD_WEBHOOK`, or `WINTRADER_TELEGRAM_TOKEN` and
-`WINTRADER_TELEGRAM_CHAT_ID`, in the environment (`.env` for Docker). Without them
-alerts are written to the log only. Alerts fire for stale or failing feeds, feature
-drift, a shifted P(up) distribution, live performance worse than the backtest, a
-rollback, and a failed scheduled job.
+Set `WINTRADER_TELEGRAM_TOKEN` and `WINTRADER_TELEGRAM_CHAT_ID` (and/or
+`WINTRADER_DISCORD_WEBHOOK`) in the environment: `.env` for Docker. Without them alerts
+are written to the log only. To get the Telegram values: message @BotFather, send
+`/newbot`, copy the token; then message your new bot once and ask @userinfobot for
+your chat ID.
+
+| Alert | Raised by | When |
+|---|---|---|
+| Scheduler not running | watchdog (in the API container and in the scheduler) | no successful cycle for 75 minutes |
+| Ingest failure | every cycle | any feed raised an error |
+| Stale feed | daily monitoring | a feed delivered nothing new for its `stale_after` |
+| Forecast job failure | every cycle | a forecast or any scheduled job raised an error |
+| Missed forecasts | first cycle after downtime | bars passed with no forecast |
+| Disk above 85% | watchdog | `ops.disk_alert_pct` |
+| Database unreachable | watchdog | the model registry does not answer |
+| Drift, calibration, rollback | daily monitoring | see "Gates, promotion, rollback" |
+| Daily status | 08:00 UTC | always, one message |
+
+The same alert is not repeated within `monitoring.alerts.cooldown_hours` (6).
+
+### Operations: health, downtime, backups
+
+- **Health.** `GET /health` reports whether the scheduler is alive, the last
+  successful ingest and forecast run, the last forecast and last retrain per served
+  model, missed forecasts, disk use and data freshness. `wintrader status` prints the
+  same and exits with code 1 if a self-check fails.
+- **External check.** Nothing inside a dead machine can raise an alarm. Create a check
+  on healthchecks.io (period 1 hour, grace 15 minutes) and put its ping URL in
+  `WINTRADER_HEALTHCHECK_URL`; it is pinged after every successful cycle, and
+  healthchecks.io notifies you when the pings stop.
+- **After downtime.** The first cycle back-fills the data: every feed resumes from its
+  last stored row. Open interest and long/short ratio can only be recovered for the
+  last 30 days. Forecasts are never back-filled: bars that passed are written to the
+  `missed/...` datasets and counted in `/health`, so the live record only ever holds
+  forecasts that were made on time.
+- **Backups.** Nightly at 02:30 UTC the scheduler archives the Parquet store
+  (market data, forecast log, missed-forecast log), `results/` and `reports/` to
+  `ops.backup.dir`, keeping the newest 14. In Docker that is `BACKUP_DIR` on the host,
+  where the `backup` service also writes a `pg_dump` of the MLflow database and an
+  archive of the model files. Point `BACKUP_DIR` at another disk or a synced folder:
+  a backup on the same disk does not survive that disk.
+
+Back up now, then restore into an empty folder to check it:
+
+```bash
+.venv\Scripts\python -m wintrader backup
+```
+
+```bash
+.venv\Scripts\python -m wintrader restore --target restore_test
+```
+
+`restore` verifies the archive's checksum first and refuses to overwrite existing
+files unless `--force` is given. In Docker, restore the registry with:
+
+```bash
+docker compose stop api scheduler dashboard mlflow
+```
+
+```bash
+docker compose run --rm --entrypoint /scripts/pg_restore.sh backup
+```
+
+```bash
+docker compose up -d
+```
+
+Tested: the file backup and restore (automated round-trip test, and a real run on
+this project's data). Not yet tested: the two PostgreSQL scripts, which need Docker.
 
 ## Leakage rules and where they are enforced
 
 | Rule | Enforced in | Tested by |
 |---|---|---|
 | The last 9 months are a locked final test set | `holdout.py` (guard + audit log) | `tests/test_holdout.py` |
-| Feature selection and trade thresholds are fitted inside each fold | `features/selection.py`, `research/studies.py` | `test_selection_only_ever_sees_the_folds_fit_rows` |
+| Feature selection and trade thresholds are fitted inside each fold | `research/archive/selection.py`, `research/archive/direction.py` | `test_selection_only_ever_sees_the_folds_fit_rows` |
 | Datasets are joined on when a value became available, not its event time | `store/pit.py` | `tests/test_store.py` |
 | Unfinished bars / provisional daily values are never stored | `ingest/runner.py` | `tests/test_ingest.py` |
 | Provider revisions cannot rewrite history | `store/parquet.py` (first write wins) | `test_history_is_immutable...` |

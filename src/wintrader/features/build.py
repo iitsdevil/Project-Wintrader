@@ -20,6 +20,7 @@ from wintrader.features.derivatives import derivatives
 from wintrader.features.external import external
 from wintrader.features.inputs import FeatureInputs
 from wintrader.features.momentum import momentum
+from wintrader.features.orderflow import orderflow
 from wintrader.features.registry import FeatureRegistry, FeatureSet
 from wintrader.features.returns import returns
 from wintrader.features.structure import structure
@@ -40,6 +41,7 @@ PRICE_GROUPS: dict[str, Callable[[pd.DataFrame, FeatureConfig, FeatureSet], None
 INPUT_GROUPS: dict[str, tuple[Callable[[FeatureInputs, FeatureConfig, FeatureSet], None], str]] = {
     "calendar": (calendar, "calendar"), "derivatives": (derivatives, "derivatives"),
     "external": (external, "external"), "cross_asset": (cross_asset, "cross_asset"),
+    "orderflow": (orderflow, "orderflow"),
 }
 
 

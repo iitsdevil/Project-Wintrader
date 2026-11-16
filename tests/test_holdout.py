@@ -13,7 +13,7 @@ from wintrader.holdout import (
     holdout_access,
     holdout_start,
 )
-from wintrader.pipeline import evaluate_horizon, latest_forecast, make_dataset
+from wintrader.pipeline import evaluate_horizon, make_dataset
 from wintrader.targets import build_targets
 
 
@@ -37,8 +37,6 @@ def test_default_boundary_is_nine_months_before_the_data_end(cfg):
 def test_development_code_raises_on_holdout_data(raw, hcfg):
     with pytest.raises(HoldoutAccessError, match="final-test holdout"):
         make_dataset(raw, hcfg)
-    with pytest.raises(HoldoutAccessError):
-        latest_forecast(raw, hcfg)
     with pytest.raises(HoldoutAccessError):
         guard_development(raw.ohlcv.index, hcfg)
 

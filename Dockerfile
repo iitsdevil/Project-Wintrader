@@ -23,7 +23,7 @@ COPY configs ./configs
 COPY results ./results
 
 RUN useradd --create-home --uid 1000 wintrader \
-    && mkdir -p /app/data /app/reports /app/results /app/mlartifacts \
+    && mkdir -p /app/data /app/reports /app/results /app/mlartifacts /app/backups \
     && chown -R wintrader:wintrader /app
 USER wintrader
 

@@ -31,9 +31,9 @@ src/wintrader/
   regime.py                 volatility / trend regime (rolling percentile, no fitting)
   targets.py                forward return, dead-zone direction, triple barrier, forward vol
   cv.py                     purged, embargoed walk-forward splits
-  models/                   LightGBM: calibrated P(up), conformal quantiles, volatility
+  models/gbm.py             LightGBM: calibrated P(up), conformal quantiles, volatility
   backtest.py               fees, slippage, funding, latency, trades, strategy statistics
-  pipeline.py               walk-forward evaluation, live forecast
+  pipeline.py               walk-forward predictions and the leakage-canary evaluation
   evaluation/               EVALUATE (see "Evaluation and backtesting engine" below)
     engine.py                 walk-forward runs, sizing, baselines, forecast + strategy rows
     robustness.py             per year / regime, Monte Carlo, sensitivity, Deflated Sharpe
@@ -49,14 +49,17 @@ src/wintrader/
     live.py                   prediction log, outcomes, live metrics, paper trading
     alerts.py                 Discord / Telegram
     run.py                    the monitoring job, including automatic rollback
-  scheduler.py              APScheduler: cycle at bar close, monitor daily, retrain weekly
+  scheduler.py              APScheduler: cycle at bar close, monitor daily, retrain weekly,
+                            heartbeat, backup, watchdog
+  ops.py, backup.py         run status, self-checks, heartbeat; backup and restore
   dashboard/                SHOW (Streamlit, read-only)
     data.py                   frames: forecasts + price bands, cone, indicators, regime, live table
     charts.py                 Plotly figures
     app.py                    the page
-  research/                 studies on development data (see "Research studies")
-  cli.py                    ingest | quality | evaluate | research | backtest | forecast
-sql/timescale_schema.sql    schema for the TimescaleDB backend (not yet wired in)
+  research/                 open studies on development data: snr (sanity), volatility
+    archive/                  CLOSED single-asset direction studies and the models only
+                              they use; blocked by a config flag (docs/RESEARCH_LOG.md)
+  cli.py                    one command per job; the list is in COMMANDS
 tests/                      leakage, alignment, gaps, ingest, CV, backtest
 notebooks/                  exploration only; nothing here is imported by the package
 Dockerfile, docker-compose.yml, docker/   app image, MLflow image, database init
@@ -191,7 +194,11 @@ touched them.
 ## Research studies
 
 `python -m wintrader research --step <name>` runs on development data and writes
-`results/<name>.csv`:
+`results/<name>.csv`. Every step except `snr`, `volatility` and `summary` is
+single-asset direction tuning, which is **closed**: its code lives in
+`research/archive/` and refuses to run unless
+`research.allow_single_asset_direction_tuning` is set to true. What was tried and
+why it is closed is in `docs/RESEARCH_LOG.md`.
 
 | Step | What it does |
 |---|---|
@@ -213,7 +220,8 @@ each sees only rows before the test block it is applied to.
 
 ## Modelling layer
 
-One set of models is trained per horizon (`models/`):
+The served models are in `models/gbm.py`. The other three rows were only ever used by
+the closed studies and live in `research/archive/`:
 
 | Module | Model | Fitted on fit slice | Fitted on calibration slice |
 |---|---|---|---|
@@ -266,6 +274,50 @@ Choices worth knowing:
 - **Feature importance** in the report is split gain on each fold's training rows:
   what the model used, not evidence that a feature predicts out of sample.
 
+### Execution study (`wintrader research --step execution`)
+
+Question: the backtest shows a small edge before costs that turnover destroys, so
+does trading less rescue it? `research/archive/execution.py` leaves models and forecasts
+untouched and changes only how a forecast becomes a position: hysteresis (enter at
+one threshold, leave at a lower one), a minimum holding period, and a filter that
+opens a position only when the median return forecast covers the round-trip cost.
+It runs on the cached walk-forward predictions, so nothing is retrained.
+
+- The grid (`research.execution`, 4 threshold pairs x 3 holds x 2 cost filters) was
+  fixed before any result. Each combination is a trial; the one that reproduces the
+  primary strategy is marked `reference` and not counted twice.
+- `nested` is the number to read: per test fold it uses the rule that earned most on
+  earlier folds, or stays flat if none earned anything. No hindsight is involved.
+- Result (development data, 2026-11-16, `results/execution.csv`): turnover falls by
+  up to ten times (BTC 1h: 4,335 to about 440 times capital a year) and the after-cost
+  Sharpe rises from -7.1 to -0.7, but **no asset or horizon has a positive nested
+  result**. Holding longer than the forecast horizon also dilutes the edge before
+  costs. One of 288 new variants beats every baseline (JUP 4h, +1.3% in total), which
+  is what chance alone produces; the highest Deflated Sharpe Ratio is 0.0001 over 780
+  trials. The trading gates stay failed.
+- Cost-aware (dead-zone) labels were already tested in the `deadzone` study with
+  thresholds validated on earlier folds: none of its 18 variants beat the baselines.
+
+### Order-flow study (`wintrader research --step orderflow`)
+
+Question: does knowing who was the aggressor add forecasting skill? The `taker_flow`
+feed (`ingest/exchange.py`, free, keyless, full history) stores per 1h bar how much
+volume was bought by takers, on spot and on the perpetual. The `orderflow` feature
+group (`features/orderflow.py`, 15 features) turns that into buy/sell imbalance over
+1, 6, 24 and 168 bars, its z-score, trade-size and trade-count z-scores, and the gap
+between spot and perpetual imbalance. It is attached by a point-in-time join on the
+bar close and is covered by the truncation and future-shock leakage tests.
+
+- Rule fixed before the first run: switch the group on by default only if it lowers
+  the Brier score in at least 8 of the 9 asset/horizon cells (BTC, SOL, JUP at 1h,
+  4h, 1d), same folds with and without.
+- Result (development data, 2026-11-16, `results/orderflow.csv`): Brier is lower in
+  **3 of 9** cells and every difference is inside the noise (largest per-fold
+  t-statistic 1.5, and that one is in the wrong direction). BTC 1h accuracy moves from
+  53.25% to 53.46%, less than one standard error. **The group stays off**
+  (`features.groups` does not list it); the feed keeps running so the data is there.
+- The 9 runs with order flow are counted as trials (789 in total).
+
 ## Production loop
 
 ```
@@ -283,6 +335,13 @@ weekly  ──> retrain: walk-forward validation ─> gates ─> fit on all data
 
 Decisions:
 
+- **Two sets of gates.** Forecast gates (base rate, pinball, calibration, coverage,
+  leakage flag) decide promotion; trading gates (baselines after costs, Deflated
+  Sharpe) only set the `trading_edge` label. The system's product is a calibrated
+  forecast, and a model can be a good forecast without being a profitable strategy.
+  The trade-off: a served model is no longer a claim of profitability, so every
+  response, the CLI and the dashboard say so when the trading gates failed. The
+  thresholds of both sets are unchanged from the single gate set they replace.
 - **Three data scopes, never mixed.** Validation behind the gates: development data.
   Production fit: all data (logged, no evaluation). Live scoring: only predictions
   stamped at or after `evaluation.holdout_end`. The holdout window itself is scored by
@@ -312,5 +371,5 @@ unchanged. Reddit/news sentiment and any paid on-chain API plug in this way.
 ## Storage backends
 
 Parquet is the working backend (one file per dataset under `data/`). `Store` is a
-four-method protocol; `sql/timescale_schema.sql` holds the equivalent TimescaleDB
-schema for when Docker/PostgreSQL is available.
+four-method protocol, so another backend can be added without touching the rest.
+In Docker, PostgreSQL holds only the MLflow model registry.

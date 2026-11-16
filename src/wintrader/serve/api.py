@@ -1,8 +1,9 @@
 """HTTP API: /predict/{symbol}, /health, /models.
 
 Forecasts are probabilities with uncertainty, never certainties, and every response
-says which model version produced it and whether that model passed the evaluation
-gates. By default only approved models are served.
+says which model version produced it, whether that model passed the forecast-quality
+gates (``approved``) and whether it also showed a trading edge after costs
+(``trading_edge``). By default only approved models are served.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
-from wintrader import registry
+from wintrader import ops, registry
 from wintrader.config import AppConfig
 from wintrader.data.ohlcv import timeframe_to_timedelta
 from wintrader.serve import service
@@ -33,8 +34,10 @@ class ModelInfo(BaseModel):
     name: str
     version: int
     role: str
-    approved: bool
+    approved: bool  # passed the forecast-quality gates
     gate_failures: list[str]
+    trading_edge: bool  # also beat the baselines after costs in validation
+    trading_failures: list[str]
     feature_set_hash: str | None
     trained_at: str | None
 
@@ -82,8 +85,9 @@ def create_app(cfg: AppConfig, store: Store | None = None) -> FastAPI:
         if pred is None:
             versions = registry.alias_versions(cfg, sym, horizon)
             detail: dict[str, Any] = {"error": why}
-            if versions[registry.CANDIDATE] is not None:
-                tags = registry.version_tags(cfg, sym, horizon, versions[registry.CANDIDATE])
+            candidate = versions[registry.CANDIDATE]
+            if candidate is not None:
+                tags = registry.version_tags(cfg, sym, horizon, candidate)
                 detail["gate_failures"] = json.loads(tags.get("gate_failures", "[]"))
             raise HTTPException(409 if "gates" in why else 503, detail)
         now = pd.Timestamp.now(tz="UTC")
@@ -93,7 +97,10 @@ def create_app(cfg: AppConfig, store: Store | None = None) -> FastAPI:
         if age > limit:
             warnings.append(f"forecast is {age.total_seconds() / 3600:.1f}h old")
         if not pred["model"]["approved"]:
-            warnings.append("model FAILED the evaluation gates: no demonstrated edge")
+            warnings.append("model FAILED the forecast-quality gates: do not rely on it")
+        elif not pred["model"]["trading_edge"]:
+            warnings.append("forecast quality validated, but NO demonstrated trading edge: "
+                            "trading this forecast did not beat the baselines after costs")
         return {**pred, "timestamp": now.isoformat(timespec="seconds"),
                 "stale": bool(age > limit), "warnings": warnings}
 
@@ -123,8 +130,26 @@ def create_app(cfg: AppConfig, store: Store | None = None) -> FastAPI:
             monitoring = {"generated": rep["generated"],
                           "stale_feeds": len(rep["feeds"]["stale_or_failed"]),
                           "models_with_alerts": sum(1 for m in rep["models"] if m.get("alerts"))}
+        s = ops.summary(cfg, store, now)
+        served = {f"{m['symbol']} {m['horizon']}": m for m in models
+                  if m["role"] == registry.CHAMPION}
+        per_model = {
+            name: {"version": m["version"], "last_retrain": m["trained_at"],
+                   "last_forecast": s["last_forecast"].get(
+                       f"{m['symbol'].replace('/', '-')}/{m['horizon']}")}
+            for name, m in served.items()}
+        ok = ok and s["scheduler_ok"]
         return {"status": "ok" if ok else "degraded", "time": now.isoformat(timespec="seconds"),
+                "scheduler_ok": s["scheduler_ok"], "last_cycle_age_min": s["last_cycle_age_min"],
+                "last_ingest": s["jobs"].get(ops.INGEST, {}).get("last_success"),
+                "last_forecast_run": s["jobs"].get(ops.FORECAST, {}).get("last_success"),
+                "jobs": s["jobs"], "models": per_model,
+                "missed_forecasts_24h": s["missed_forecasts_24h"],
+                "missed_forecasts_total": s["missed_forecasts_total"],
+                "disk_used_pct": s["disk_used_pct"],
                 "data": bars, "registry": registry_ok, "approved_models": champions,
+                "models_with_trading_edge": sum(
+                    1 for m in models if m["role"] == registry.CHAMPION and m["trading_edge"]),
                 "registered_versions": len(models), "last_monitoring": monitoring}
 
     @app.get("/models")

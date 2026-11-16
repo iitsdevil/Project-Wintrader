@@ -6,8 +6,12 @@ which version plays which role:
     champion   the approved model that is served
     previous   the champion before the last promotion (kept predicting in shadow, and
                the target of a rollback)
-    candidate  the newest version that FAILED the gates (served only if
+    candidate  the newest version that FAILED the forecast gates (served only if
                serving.serve_unapproved is on, and then marked approved=false)
+
+"Approved" means the forecast-quality gates passed. Whether trading the forecast beat
+the baselines after costs is recorded separately (``trading_edge``) and never decides
+which version is served.
 
 A version stores the fitted models, the exact feature list, the drift reference and the
 walk-forward validation it was judged on.
@@ -51,13 +55,21 @@ class ModelBundle:
     base_p_up: float  # share of up bars in the training rows (the base-rate forecast)
     reference: DriftReference
     validation: dict[str, Any]  # walk-forward metrics the gates were applied to
-    gate_failures: list[str] = field(default_factory=list)
+    gate_failures: list[str] = field(default_factory=list)  # forecast-quality gates
     version: int | None = None  # filled in when loaded from the registry
     alias: str | None = None
+    trading_failures: list[str] | None = None  # None: stored before the gates were split
 
     @property
     def approved(self) -> bool:
+        """Passed every forecast-quality gate: may be promoted and served."""
         return not self.gate_failures
+
+    @property
+    def trading_edge(self) -> bool:
+        """Approved AND passed every trading gate. Unknown counts as no edge."""
+        failures = self.__dict__.get("trading_failures")
+        return self.approved and failures is not None and not failures
 
     def predict(self, x: pd.DataFrame) -> pd.DataFrame:
         missing = [c for c in self.features if c not in x.columns]
@@ -69,7 +81,9 @@ class ModelBundle:
         """Largest TreeSHAP contributions to the direction model's log-odds for the
         LAST row of ``x`` (positive pushes P(up) up). Exact for tree models."""
         row = x[self.features].iloc[[-1]]
-        contrib = self.model.direction.clf.predict(row, pred_contrib=True)[0][:-1]
+        clf = self.model.direction.clf
+        assert clf is not None, "bundle holds an unfitted model"
+        contrib = np.asarray(clf.predict(row, pred_contrib=True))[0][:-1]
         order = np.argsort(-np.abs(contrib))[:top]
         return [{"feature": self.features[i], "contribution": float(contrib[i]),
                  "value": float(row.iloc[0, i])} for i in order]
@@ -112,7 +126,8 @@ def register(cfg: AppConfig, bundle: ModelBundle) -> int:
         mlflow.log_metrics(_numeric(bundle.validation))
         mlflow.set_tags({"feature_set_hash": bundle.feature_set_hash,
                          "data_version": bundle.data_version,
-                         "gates_passed": str(bundle.approved)})
+                         "gates_passed": str(bundle.approved),
+                         "trading_gates_passed": str(bundle.trading_edge)})
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / _ARTIFACT
             joblib.dump(bundle, path, compress=3)
@@ -125,6 +140,8 @@ def register(cfg: AppConfig, bundle: ModelBundle) -> int:
     version = client.create_model_version(name, source, run.info.run_id, tags={
         "gates_passed": str(bundle.approved),
         "gate_failures": json.dumps(bundle.gate_failures),
+        "trading_gates_passed": str(bundle.trading_edge),
+        "trading_failures": json.dumps(bundle.trading_failures or []),
         "feature_set_hash": bundle.feature_set_hash,
         "data_version": bundle.data_version,
         "trained_at": bundle.trained_at,
@@ -249,6 +266,8 @@ def list_models(cfg: AppConfig) -> list[dict[str, Any]]:
                     "version": int(mv.version), "role": roles.get(int(mv.version)),
                     "approved": tags.get("gates_passed") == "True",
                     "gate_failures": json.loads(tags.get("gate_failures", "[]")),
+                    "trading_edge": tags.get("trading_gates_passed") == "True",
+                    "trading_failures": json.loads(tags.get("trading_failures", "[]")),
                     "trained_at": tags.get("trained_at"), "train_end": tags.get("train_end"),
                     "feature_set_hash": tags.get("feature_set_hash"),
                     "data_version": tags.get("data_version"),

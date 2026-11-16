@@ -6,29 +6,31 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import wintrader.research.studies as studies
+import wintrader.research.archive.direction as studies
 from tests.conftest import make_inputs
 from wintrader import metrics as M
 from wintrader.cv import walk_forward_splits
-from wintrader.features.selection import (
+from wintrader.research import summarize
+from wintrader.research.archive.direction import (
+    ablation_configs,
+    ablation_study,
+    choose_threshold,
+    deadzone_study,
+    selection_study,
+    trade_signal,
+)
+from wintrader.research.archive.selection import (
     correlation_clusters,
     near_constant,
     rank_features,
     selection_stability,
 )
-from wintrader.research import summarize
 from wintrader.research.common import horizon_y, prepare, save
 from wintrader.research.studies import (
-    ablation_configs,
-    ablation_study,
-    choose_threshold,
-    deadzone_study,
     garch_forecast,
     garch_params,
-    selection_study,
     snr_study,
     theoretical_accuracy,
-    trade_signal,
     volatility_study,
 )
 
@@ -233,3 +235,47 @@ def test_summary_table_combines_all_variants_with_baselines(data, rcfg):
     assert rows[0]["n_oos"] <= y["ret"].notna().sum()
     # pure-noise inputs: nothing may be flagged as a credible winner
     assert not (table["dsr"] > 0.95).any()
+
+
+# ------------------------------------------------------------ closed research is blocked
+
+
+def test_single_asset_direction_tuning_is_blocked_unless_overridden(cfg, inputs):
+    from tests.conftest import ROOT
+    from wintrader.config import load_config
+    from wintrader.research import run_step
+    from wintrader.research.archive import CLOSED_STEPS, ClosedResearchError
+    from wintrader.research.archive.execution import run_study
+    from wintrader.research.archive.modeling import tuning_study
+
+    shipped = load_config(ROOT / "configs" / "default.yaml")
+    assert shipped.research.allow_single_asset_direction_tuning is False
+
+    def must_not_load(symbol):
+        raise AssertionError("a blocked study must not even read data")
+
+    for step in CLOSED_STEPS:
+        with pytest.raises(ClosedResearchError, match="RESEARCH_LOG"):
+            run_step(step, shipped, ["BTC/USDT"], must_not_load)
+    # calling the study functions directly is blocked as well
+    with pytest.raises(ClosedResearchError):
+        ablation_study(None, shipped)
+    with pytest.raises(ClosedResearchError):
+        tuning_study(None, shipped)
+    with pytest.raises(ClosedResearchError):
+        run_study(shipped, ["BTC/USDT"], must_not_load)
+    # the override is explicit and lives in the config
+    assert cfg.research.allow_single_asset_direction_tuning is True
+    assert {"snr", "volatility", "summary"}.isdisjoint(CLOSED_STEPS)
+
+
+def test_the_served_pipeline_never_imports_archived_research():
+    import subprocess
+    import sys
+
+    code = ("import sys; import wintrader.training, wintrader.scheduler, wintrader.serve.api, "
+            "wintrader.monitor.run, wintrader.ops, wintrader.backup; "
+            "bad = [m for m in sys.modules if m.startswith('wintrader.research.archive.')]; "
+            "print(bad); sys.exit(1 if bad else 0)")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr[-500:]

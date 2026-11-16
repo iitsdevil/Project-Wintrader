@@ -12,9 +12,9 @@ import pandas as pd
 
 from wintrader.config import AppConfig, load_config
 from wintrader.features.inputs import FeatureInputs, load_feature_inputs
-from wintrader.holdout import development_inputs, holdout_access
+from wintrader.holdout import development_inputs
 from wintrader.ingest import JobResult, build_jobs, run_jobs
-from wintrader.pipeline import evaluate_symbol, latest_forecast
+from wintrader.pipeline import evaluate_symbol
 from wintrader.quality import log_report, quality_report
 from wintrader.store import ParquetStore
 
@@ -116,29 +116,23 @@ def cmd_backtest(cfg: AppConfig, args: argparse.Namespace) -> None:
           f"baselines after costs.\nreport: {cfg.backtest.report}")
 
 
-def cmd_forecast(cfg: AppConfig, args: argparse.Namespace) -> None:
-    # A live forecast must train on the newest data. It reports no performance, so it
-    # cannot be used to select anything, but the access is still written to the log.
-    store = ParquetStore(cfg.data.data_dir)
-    with holdout_access(cfg, "live forecast (no evaluation)"):
-        out = {
-            symbol: latest_forecast(load_feature_inputs(store, cfg, symbol), cfg)
-            for symbol in _symbols(cfg, args)
-        }
-    print(json.dumps(out, indent=2))
-
-
 def cmd_retrain(cfg: AppConfig, args: argparse.Namespace) -> None:
     from wintrader.training import retrain
 
     results = retrain(cfg, ParquetStore(cfg.data.data_dir), args.symbols)
     for r in results:
-        verdict = "PROMOTED to champion" if r["approved"] else "NOT promoted"
+        verdict = ("NOT promoted" if not r["approved"] else
+                   "PROMOTED to champion, with a trading edge" if r["trading_edge"] else
+                   "PROMOTED to champion as a forecast (no demonstrated trading edge)")
         print(f"{r['symbol']} {r['horizon']}: version {r['version']} {verdict}")
         for failure in r["gate_failures"]:
-            print(f"    gate failed: {failure}")
+            print(f"    forecast gate failed: {failure}")
+        for failure in r["trading_failures"]:
+            print(f"    trading gate failed: {failure}")
     passed = sum(r["approved"] for r in results)
-    print(f"\n{passed} of {len(results)} models passed the evaluation gates.")
+    edge = sum(r["trading_edge"] for r in results)
+    print(f"\n{passed} of {len(results)} models passed the forecast-quality gates; "
+          f"{edge} of them also passed the trading gates.")
 
 
 def cmd_cycle(cfg: AppConfig, args: argparse.Namespace) -> None:
@@ -179,6 +173,10 @@ def cmd_serve(cfg: AppConfig, args: argparse.Namespace) -> None:
         from wintrader.scheduler import build_scheduler
 
         build_scheduler(cfg, blocking=False).start()
+    else:
+        from wintrader import ops
+
+        ops.start_watchdog_thread(cfg)  # notices a dead scheduler from outside it
     uvicorn.run(create_app(cfg), host=cfg.serving.host, port=cfg.serving.port)
 
 
@@ -194,9 +192,55 @@ def cmd_dashboard(cfg: AppConfig, args: argparse.Namespace) -> None:
                     "--browser.gatherUsageStats", "false"], env=env, check=False)
 
 
+def cmd_model_cards(cfg: AppConfig, args: argparse.Namespace) -> None:
+    from wintrader.cards import write_cards
+
+    files = write_cards(cfg, ParquetStore(cfg.data.data_dir), Path(args.out), args.release)
+    print("\n".join(str(f) for f in files))
+
+
+def cmd_status(cfg: AppConfig, args: argparse.Namespace) -> None:
+    """Print the run status and run the self-checks. Exit code 1 if anything is wrong,
+    so it doubles as a container health check."""
+    from wintrader import ops
+
+    store = ParquetStore(cfg.data.data_dir)
+    print(json.dumps(ops.summary(cfg, store), indent=1, default=str))
+    problems = ops.watchdog(cfg)
+    for text in problems.values():
+        print(f"PROBLEM: {text}")
+    raise SystemExit(1 if problems else 0)
+
+
+def cmd_heartbeat(cfg: AppConfig, args: argparse.Namespace) -> None:
+    from wintrader import ops
+
+    print("\n".join(ops.heartbeat(cfg, ParquetStore(cfg.data.data_dir))))
+
+
+def cmd_backup(cfg: AppConfig, args: argparse.Namespace) -> None:
+    from wintrader.backup import create_backup
+
+    print(create_backup(cfg))
+
+
+def cmd_restore(cfg: AppConfig, args: argparse.Namespace) -> None:
+    from pathlib import Path as _Path
+
+    from wintrader.backup import latest_backup, restore
+
+    archive = _Path(args.archive) if args.archive else latest_backup(cfg)
+    if archive is None:
+        raise SystemExit("no backup archive found")
+    names = restore(archive, _Path(args.target), force=args.force)
+    print(f"restored {', '.join(names)} from {archive.name} into {args.target}")
+
+
 COMMANDS = {
+    "model-cards": cmd_model_cards, "status": cmd_status, "heartbeat": cmd_heartbeat,
+    "backup": cmd_backup, "restore": cmd_restore,
     "ingest": cmd_ingest, "quality": cmd_quality, "evaluate": cmd_evaluate,
-    "research": cmd_research, "backtest": cmd_backtest, "forecast": cmd_forecast,
+    "research": cmd_research, "backtest": cmd_backtest,
     "retrain": cmd_retrain, "cycle": cmd_cycle, "monitor": cmd_monitor, "models": cmd_models,
     "schedule": cmd_schedule, "serve": cmd_serve, "dashboard": cmd_dashboard,
 }
@@ -213,15 +257,34 @@ def main() -> None:
                         help="serve: also run the scheduled jobs in this process")
     parser.add_argument("--symbols", nargs="*", help="override data.symbols")
     parser.add_argument("--only", nargs="*", help="ingest/quality: limit to feed groups",
-                        choices=["ohlcv", "derivatives", "onchain", "sentiment", "macro"])
+                        choices=["ohlcv", "derivatives", "orderflow", "onchain", "sentiment",
+                                 "macro"])
     parser.add_argument("--step", help="research: which study to run",
                         choices=["snr", "selection", "ablation", "deadzone", "volatility",
                                  "models", "sequence", "regime", "tuning", "stable",
-                                 "summary"])
+                                 "execution", "orderflow", "summary"])
     parser.add_argument("--reuse", action="store_true",
                         help="backtest: reuse cached predictions instead of retraining")
+    parser.add_argument("--out", default="docs/model_cards",
+                        help="model-cards: folder to write the cards to")
+    parser.add_argument("--release", default="unreleased",
+                        help="model-cards: release name printed on the cards")
+    parser.add_argument("--archive", help="restore: archive to restore (default: newest)")
+    parser.add_argument("--target", default=".", help="restore: folder to restore into")
+    parser.add_argument("--force", action="store_true",
+                        help="restore: overwrite files that already exist")
     args = parser.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    handlers: list[logging.Handler] = [logging.StreamHandler()]
+    if os.environ.get("WINTRADER_LOG_FILE"):  # rotating file, for runs without a console
+        from logging.handlers import RotatingFileHandler
+        from pathlib import Path as _Path
+
+        _Path(os.environ["WINTRADER_LOG_FILE"]).parent.mkdir(parents=True, exist_ok=True)
+        handlers.append(RotatingFileHandler(os.environ["WINTRADER_LOG_FILE"],
+                                            maxBytes=5_000_000, backupCount=5,
+                                            encoding="utf-8"))
+    logging.basicConfig(level=logging.INFO, handlers=handlers,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     COMMANDS[args.command](load_config(args.config), args)
 
 

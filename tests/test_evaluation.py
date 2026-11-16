@@ -362,3 +362,106 @@ def test_backtest_refuses_data_from_the_holdout(bt_cfg):
     late.ohlcv.index = late.ohlcv.index + shift  # now runs into the locked period
     with pytest.raises(HoldoutAccessError):
         run(bt_cfg, ["RND/USDT"], lambda s: late)
+
+
+# ---------------------------------------------------------------------- execution study
+
+
+def _noisy_p(n: int = 3000, seed: int = 5) -> pd.Series:
+    rng = np.random.default_rng(seed)
+    idx = pd.date_range("2022-01-01", periods=n, freq="1h", tz="UTC")
+    return pd.Series(0.5 + 0.04 * np.sin(np.arange(n) / 40) + rng.normal(0, 0.02, n), index=idx)
+
+
+def _runs(signal: pd.Series) -> list[int]:
+    """Lengths of the completed non-flat runs of a signal."""
+    change = signal != signal.shift()
+    lengths = signal.groupby(change.cumsum()).agg(["first", "size"])
+    return lengths[lengths["first"] != 0]["size"].iloc[:-1].tolist()
+
+
+def test_sticky_signal_without_memory_is_the_plain_threshold_rule():
+    from wintrader.backtest import signal_from_proba
+    from wintrader.research.archive.execution import sticky_signal
+
+    p = _noisy_p()
+    for short in (True, False):
+        pd.testing.assert_series_equal(sticky_signal(p, 0.02, 0.02, 0, short),
+                                       signal_from_proba(p, 0.02, short))
+
+
+def test_hysteresis_and_minimum_hold_trade_less_and_never_look_ahead():
+    from wintrader.research.archive.execution import sticky_signal
+
+    p = _noisy_p()
+    plain = sticky_signal(p, 0.02, 0.02, 0, True)
+    sticky = sticky_signal(p, 0.02, 0.0, 0, True)
+    held = sticky_signal(p, 0.02, 0.02, 24, True)
+    flips = lambda s: int((s.diff().abs() > 0).sum())  # noqa: E731
+    assert flips(sticky) < 0.5 * flips(plain) and flips(held) < 0.5 * flips(plain)
+    assert min(_runs(held)) >= 24 and min(_runs(plain)) == 1
+    # a long is only ever left once P(up) is at or below 0.5
+    left = (sticky.shift() == 1) & (sticky != 1)
+    assert (p[left] <= 0.5).all()
+    for s, args in ((sticky, (0.02, 0.0, 0)), (held, (0.02, 0.02, 24))):
+        cut = sticky_signal(p.iloc[:1700], *args, True)  # the past never changes
+        pd.testing.assert_series_equal(cut, s.iloc[:1700])
+        changed = p.copy()
+        changed.iloc[1700:] = 0.9
+        pd.testing.assert_series_equal(sticky_signal(changed, *args, True).iloc[:1700], cut)
+
+
+def test_cost_filter_only_blocks_new_positions(cfg):
+    from wintrader.research.archive.execution import round_trip_cost, rule_position, sticky_signal
+
+    p = _noisy_p()
+    ok = pd.Series(np.arange(len(p)) % 2 == 0, index=p.index)
+    s = sticky_signal(p, 0.02, 0.0, 0, True, long_ok=ok, short_ok=ok)
+    entered = (s != 0) & (s != s.shift().fillna(0.0))
+    assert entered.any() and ok[entered].all()
+    assert round_trip_cost(cfg) == pytest.approx(
+        2 * (cfg.costs.taker_fee_bps + cfg.costs.slippage_bps) / 1e4)
+    preds = pd.DataFrame({"p_up": p, "vol": 0.01, "q10": -0.01, "q50": 0.0, "q90": 0.01})
+    assert (rule_position(preds, 1, (0.02, 0.0, 0, 1.0), cfg) == 0).all()  # no expected move
+    assert (rule_position(preds, 1, (0.02, 0.0, 0, 0.0), cfg) != 0).any()
+
+
+def test_nested_choice_sees_earlier_folds_only():
+    from wintrader.research.archive.execution import nested_choice
+
+    net = pd.DataFrame({"a": [0.1, 0.1, -0.5, -0.5, 0.2], "b": [-0.1, 0.05, 0.3, 0.3, -9.0],
+                        "c": [-0.2] * 5})
+    chosen = nested_choice(net, min_prior=1)
+    assert chosen == [None, "a", "a", "b", "b"]
+    later = net.copy()
+    later.iloc[3:] = 99.0  # what happens from fold 3 on cannot change choices up to fold 3
+    assert nested_choice(later, 1)[:4] == chosen[:4]
+    assert nested_choice(net[["c"]], 1) == [None] * 5  # nothing made money: stay flat
+    assert nested_choice(net, min_prior=3)[:3] == [None] * 3
+
+
+def test_execution_study_reuses_cached_forecasts_and_counts_its_trials(report, bt_cfg):
+    from wintrader.research.archive.execution import rules, run_study
+    from wintrader.research.common import load_trials
+
+    inputs = make_inputs(4500)
+    table = run_study(bt_cfg, ["RND/USDT"], lambda s: inputs)
+    n_rules = len(rules(bt_cfg))
+    assert len(table) == 2 * (n_rules + 1)  # two horizons; every rule plus "nested"
+    ref = table[table["kind"] == "reference"].set_index("horizon")
+    primary = report.strategies[report.strategies["primary"]].set_index("horizon")
+    assert len(ref) == 2
+    for col in ("sharpe", "total_return", "turnover_per_year"):  # same strategy, same number
+        assert ref[col].to_dict() == pytest.approx(primary[col].to_dict(), rel=1e-4, abs=1e-6)
+    assert ref["dsr"].isna().all()  # already a trial of the backtest, not a new one
+    new = table[table["kind"] == "model"]
+    assert len(new) == 2 * n_rules and (table["n_trials"] == 16 + len(new)).all()
+    assert new["dsr"].between(0, 1).all()
+    trials = load_trials(bt_cfg)  # later studies now count these too
+    assert len(trials) == len(new) and set(trials["step"]) == {"execution"}
+    turnover = table.set_index(["horizon", "variant"])["turnover_per_year"]
+    for h in ("1h", "4h"):
+        assert turnover[h, "enter=0.02/exit=0/hold=24/cost=0"] < turnover[
+            h, "enter=0.02/exit=0.02/hold=0/cost=0"]
+    with pytest.raises(FileNotFoundError, match="wintrader backtest"):
+        run_study(bt_cfg, ["RND/USDT"], lambda s: make_inputs(4400))

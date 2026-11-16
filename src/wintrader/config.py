@@ -107,6 +107,23 @@ class DerivativesFeatureConfig(_Strict):
     max_age: str
 
 
+class OrderFlowFeatureConfig(_Strict):
+    """Taker (aggressor) buy/sell volume per bar, spot and perpetual."""
+
+    exchange: str  # spot venue
+    perp_exchange: str
+    windows: list[int]  # bars: volume-weighted buy/sell imbalance over each
+    z_window: int = Field(gt=1)
+    gap_window: int = Field(gt=0)  # spot-minus-perp imbalance over this many bars
+    max_age: str
+
+    @model_validator(mode="after")
+    def _gap_is_a_window(self) -> OrderFlowFeatureConfig:
+        if self.gap_window not in self.windows:
+            raise ValueError("features.orderflow.gap_window must be one of its windows")
+        return self
+
+
 class ExternalSeriesConfig(_Strict):
     name: str  # also the value column in the stored dataset
     source: str
@@ -145,6 +162,7 @@ class FeatureConfig(_Strict):
     fracdiff: FracDiffConfig
     multi_timeframe: MultiTimeframeConfig
     derivatives: DerivativesFeatureConfig
+    orderflow: OrderFlowFeatureConfig
     external: ExternalConfig
     cross_asset: CrossAssetConfig
 
@@ -226,7 +244,27 @@ class SelectionConfig(_Strict):
     top_n: list[int]
 
 
+class ExecutionStudyConfig(_Strict):
+    """Grid of trade-less rules applied to the cached out-of-sample forecasts."""
+
+    bands: list[tuple[float, float]]  # (enter, exit) distance of P(up) from 0.5; exit <= enter
+    min_hold_bars: list[int]  # bars a position is kept before it may change
+    cost_multiples: list[float]  # trade only if |median forecast| >= this x round-trip cost
+    min_prior_folds: int = Field(ge=1)  # earlier folds needed before a rule is chosen
+
+    @model_validator(mode="after")
+    def _exit_inside_enter(self) -> ExecutionStudyConfig:
+        if any(not 0 <= exit_ <= enter for enter, exit_ in self.bands):
+            raise ValueError("research.execution.bands: need 0 <= exit <= enter")
+        return self
+
+
 class ResearchConfig(_Strict):
+    execution: ExecutionStudyConfig
+    orderflow_horizons: list[str]  # horizons of the with/without order-flow comparison
+    # Single-asset direction tuning is closed (docs/RESEARCH_LOG.md). The studies in
+    # research/archive refuse to run unless this is set to true on purpose.
+    allow_single_asset_direction_tuning: bool
     results_dir: Path
     horizons: list[str]
     snr_symbol: str
@@ -345,8 +383,8 @@ class BacktestConfig(_Strict):
         return self
 
 
-class GateConfig(_Strict):
-    """A model is promoted only if its walk-forward validation passes every gate."""
+class ForecastGateConfig(_Strict):
+    """Is this a trustworthy probabilistic forecast? Decides promotion and serving."""
 
     min_effective_samples: float = Field(gt=0)  # out-of-sample rows / horizon
     max_brier_excess: float  # Brier minus base-rate Brier must be <= this
@@ -355,9 +393,20 @@ class GateConfig(_Strict):
     max_ece: float = Field(gt=0)
     forbid_leakage_flag: bool
     require_vol_beats_naive: bool
+
+
+class TradingGateConfig(_Strict):
+    """Does trading the forecast beat the baselines after costs? Never decides
+    promotion: it only decides whether the model may claim a trading edge."""
+
     require_beats_buy_hold: bool
     require_beats_all_baselines: bool
     min_dsr: float = Field(ge=0, le=1)
+
+
+class GateConfig(_Strict):
+    forecast: ForecastGateConfig
+    trading: TradingGateConfig
 
 
 class RollbackConfig(_Strict):
@@ -388,6 +437,9 @@ class SchedulerConfig(_Strict):
     bar_close_delay_s: int = Field(ge=0, lt=60)  # wait for the exchange to finalise the bar
     monitor_cron: str
     retrain_cron: str
+    heartbeat_cron: str  # daily status message
+    backup_cron: str  # nightly backup of the file-based state
+    watchdog_minutes: int = Field(gt=0)  # how often the self-checks run
     misfire_grace_s: int = Field(gt=0)
 
 
@@ -412,6 +464,25 @@ class MonitoringConfig(_Strict):
     accuracy_tolerance: float = Field(ge=0)
     report: Path
     alerts: AlertConfig
+
+
+class BackupConfig(_Strict):
+    dir: Path  # where archives go: put this on a different disk or machine
+    keep: int = Field(gt=0)  # newest archives kept
+    include: list[Path]  # files and folders that make up the state
+
+
+class OpsConfig(_Strict):
+    """Keeping the system running: run status, self-checks, backups.
+
+    WINTRADER_HEALTHCHECK_URL (environment) is pinged after every successful cycle; an
+    external dead-man's switch such as healthchecks.io alerts when the pings stop."""
+
+    status: Path  # last success / failure of every scheduled job
+    max_cycle_age_min: float = Field(gt=0)  # alert if no cycle succeeded for this long
+    disk_alert_pct: float = Field(gt=0, le=100)
+    ping_timeout_s: float = Field(gt=0)
+    backup: BackupConfig
 
 
 class DashboardConfig(_Strict):
@@ -446,6 +517,14 @@ class DerivativesIngestConfig(_Strict):
     stale_after: str
 
 
+class TakerFlowIngestConfig(_Strict):
+    enabled: bool
+    timeframe: str
+    # exchange id -> ccxt name of its raw kline endpoint (ccxt's unified OHLCV call
+    # drops the taker-buy columns)
+    endpoints: dict[str, str]
+
+
 class OnchainIngestConfig(_Strict):
     blockchain_info_charts: dict[str, str]  # our series name -> provider chart id
     blockchain_info_lag: str
@@ -476,6 +555,7 @@ class IngestConfig(_Strict):
     http: HttpConfig
     ohlcv: OhlcvIngestConfig
     derivatives: DerivativesIngestConfig
+    taker_flow: TakerFlowIngestConfig
     onchain: OnchainIngestConfig
     sentiment: SentimentIngestConfig
     macro: MacroIngestConfig
@@ -502,6 +582,7 @@ class AppConfig(_Strict):
     serving: ServingConfig
     scheduler: SchedulerConfig
     monitoring: MonitoringConfig
+    ops: OpsConfig
     dashboard: DashboardConfig
 
 

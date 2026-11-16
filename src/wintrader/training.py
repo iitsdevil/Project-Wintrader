@@ -1,5 +1,11 @@
 """Retraining: validate, apply the gates, fit the production model, register, promote.
 
+There are two sets of gates. The FORECAST gates (calibration, beating the base rate,
+quantile coverage, no leakage flag) decide promotion: a model that passes them is
+served as a probabilistic forecast. The TRADING gates (beating the baselines after
+costs, Deflated Sharpe) decide nothing about serving; a model that fails them is
+labelled as having no demonstrated trading edge.
+
 Two different data sets are involved and must not be confused:
 
 * VALIDATION is a purged walk-forward, by default on development data only (before the
@@ -100,9 +106,14 @@ def validate_symbol(inputs: FeatureInputs, cfg: AppConfig, symbol: str) -> dict[
     return out
 
 
-def check_gates(v: dict[str, Any], g: GateConfig) -> list[str]:
-    """Every gate the validation fails, in plain words. Empty list = may be promoted."""
-    fails = []
+def check_gates(v: dict[str, Any], gates: GateConfig) -> tuple[list[str], list[str]]:
+    """Every gate the validation fails, in plain words, as (forecast, trading).
+
+    An empty forecast list means the model may be promoted and served as a forecast.
+    An empty trading list on top of that means it may also claim a trading edge."""
+    g, t = gates.forecast, gates.trading
+    fails: list[str] = []
+    trading: list[str] = []
     if v["n_effective"] < g.min_effective_samples:
         fails.append(f"only {v['n_effective']:.0f} effective out-of-sample samples "
                      f"(need {g.min_effective_samples:.0f})")
@@ -122,16 +133,16 @@ def check_gates(v: dict[str, Any], g: GateConfig) -> list[str]:
         fails.append(f"accuracy {v['acc']:.1%} is implausibly high: suspected leakage")
     if g.require_vol_beats_naive and not v["vol_beats_naive"]:
         fails.append("volatility forecast does not beat trailing volatility")
-    if g.require_beats_buy_hold and not v["beats_buy_hold"]:
-        fails.append(f"strategy Sharpe {v['strategy_sharpe']:.2f} / return "
-                     f"{v['strategy_total_return']:+.1%} does not beat buy-and-hold after costs")
-    if g.require_beats_all_baselines and not v["beats_all_baselines"]:
-        fails.append(f"strategy does not beat every naive baseline after costs "
-                     f"(best baseline Sharpe {v['best_baseline_sharpe']:.2f})")
-    if v["dsr"] < g.min_dsr:
-        fails.append(f"Deflated Sharpe Ratio {v['dsr']:.2f} below {g.min_dsr} "
-                     f"({int(v['n_trials'])} trials)")
-    return fails
+    if t.require_beats_buy_hold and not v["beats_buy_hold"]:
+        trading.append(f"strategy Sharpe {v['strategy_sharpe']:.2f} / return "
+                       f"{v['strategy_total_return']:+.1%} does not beat buy-and-hold after costs")
+    if t.require_beats_all_baselines and not v["beats_all_baselines"]:
+        trading.append(f"strategy does not beat every naive baseline after costs "
+                       f"(best baseline Sharpe {v['best_baseline_sharpe']:.2f})")
+    if v["dsr"] < t.min_dsr:
+        trading.append(f"Deflated Sharpe Ratio {v['dsr']:.2f} below {t.min_dsr} "
+                       f"({int(v['n_trials'])} trials)")
+    return fails, trading
 
 
 def fit_bundle(x: pd.DataFrame, y_all: pd.DataFrame, inputs: FeatureInputs, cfg: AppConfig,
@@ -146,6 +157,7 @@ def fit_bundle(x: pd.DataFrame, y_all: pd.DataFrame, inputs: FeatureInputs, cfg:
     recent = x.iloc[train[-cfg.production.reference_rows:]]
     p_calib = model.direction.predict(x.iloc[calib])
     bar = timeframe_to_timedelta(inputs.base_tf)
+    gate_failures, trading_failures = check_gates(validation, cfg.production.gates)
     return ModelBundle(
         symbol=symbol, horizon=horizon, h=h, model=model, features=list(x.columns),
         feature_set_hash=feature_set_hash(x.columns), data_version=data_version(inputs.ohlcv),
@@ -155,7 +167,8 @@ def fit_bundle(x: pd.DataFrame, y_all: pd.DataFrame, inputs: FeatureInputs, cfg:
         reference=build_reference(recent, p_calib, cfg.monitoring.psi_bins,
                                   cfg.production.reference_sample, cfg.model.seed,
                                   cfg.monitoring.window_bars),
-        validation=validation, gate_failures=check_gates(validation, cfg.production.gates),
+        validation=validation, gate_failures=gate_failures,
+        trading_failures=trading_failures,
     )
 
 
@@ -178,11 +191,14 @@ def retrain_symbol(cfg: AppConfig, store: Store, symbol: str,
             bundle = fit_bundle(x, y, full, cfg, symbol, horizon, validation[horizon])
             version = register(cfg, bundle)
             role = set_role(cfg, symbol, horizon, version, bundle.approved)
-            log.info("%s %s: version %d -> %s%s", symbol, horizon, version, role,
-                     "" if bundle.approved else f" ({len(bundle.gate_failures)} gates failed)")
+            log.info("%s %s: version %d -> %s (%d forecast gates failed, %d trading gates "
+                     "failed)", symbol, horizon, version, role, len(bundle.gate_failures),
+                     len(bundle.trading_failures or []))
             results.append({"symbol": symbol, "horizon": horizon, "version": version,
                             "role": role, "approved": bundle.approved,
-                            "gate_failures": bundle.gate_failures})
+                            "trading_edge": bundle.trading_edge,
+                            "gate_failures": bundle.gate_failures,
+                            "trading_failures": bundle.trading_failures})
     return results
 
 

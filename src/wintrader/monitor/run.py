@@ -50,7 +50,7 @@ def _performance_flags(live: dict[str, float], backtest: dict[str, Any],
     if live["acc"] < backtest["acc"] - m.accuracy_tolerance:
         flags.append(f"accuracy live {live['acc']:.1%} vs backtest {backtest['acc']:.1%}")
     nominal = backtest["coverage_nominal"]
-    if abs(live["coverage"] - nominal) > 2 * cfg.production.gates.coverage_tolerance:
+    if abs(live["coverage"] - nominal) > 2 * cfg.production.gates.forecast.coverage_tolerance:
         flags.append(f"q10-q90 coverage live {live['coverage']:.1%} (target {nominal:.0%})")
     return flags
 
@@ -97,7 +97,7 @@ def _model_report(cfg: AppConfig, store: Store, symbol: str, horizon: str, x: pd
               or registry.load(cfg, symbol, horizon, registry.CANDIDATE))
     if bundle is None:
         return None
-    role, h = bundle.alias, bundle.h
+    role, h = bundle.alias or registry.CANDIDATE, bundle.h
     drift = feature_drift(bundle.reference, x[bundle.features].tail(m.window_bars),
                           m.psi_alert, m.ks_alert, m.psi_baseline_factor,
                           m.max_out_of_range)
