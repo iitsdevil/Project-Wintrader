@@ -345,8 +345,8 @@ class BacktestConfig(_Strict):
         return self
 
 
-class GateConfig(_Strict):
-    """A model is promoted only if its walk-forward validation passes every gate."""
+class ForecastGateConfig(_Strict):
+    """Is this a trustworthy probabilistic forecast? Decides promotion and serving."""
 
     min_effective_samples: float = Field(gt=0)  # out-of-sample rows / horizon
     max_brier_excess: float  # Brier minus base-rate Brier must be <= this
@@ -355,9 +355,20 @@ class GateConfig(_Strict):
     max_ece: float = Field(gt=0)
     forbid_leakage_flag: bool
     require_vol_beats_naive: bool
+
+
+class TradingGateConfig(_Strict):
+    """Does trading the forecast beat the baselines after costs? Never decides
+    promotion: it only decides whether the model may claim a trading edge."""
+
     require_beats_buy_hold: bool
     require_beats_all_baselines: bool
     min_dsr: float = Field(ge=0, le=1)
+
+
+class GateConfig(_Strict):
+    forecast: ForecastGateConfig
+    trading: TradingGateConfig
 
 
 class RollbackConfig(_Strict):

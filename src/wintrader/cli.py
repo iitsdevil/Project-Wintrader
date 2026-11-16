@@ -133,12 +133,18 @@ def cmd_retrain(cfg: AppConfig, args: argparse.Namespace) -> None:
 
     results = retrain(cfg, ParquetStore(cfg.data.data_dir), args.symbols)
     for r in results:
-        verdict = "PROMOTED to champion" if r["approved"] else "NOT promoted"
+        verdict = ("NOT promoted" if not r["approved"] else
+                   "PROMOTED to champion, with a trading edge" if r["trading_edge"] else
+                   "PROMOTED to champion as a forecast (no demonstrated trading edge)")
         print(f"{r['symbol']} {r['horizon']}: version {r['version']} {verdict}")
         for failure in r["gate_failures"]:
-            print(f"    gate failed: {failure}")
+            print(f"    forecast gate failed: {failure}")
+        for failure in r["trading_failures"]:
+            print(f"    trading gate failed: {failure}")
     passed = sum(r["approved"] for r in results)
-    print(f"\n{passed} of {len(results)} models passed the evaluation gates.")
+    edge = sum(r["trading_edge"] for r in results)
+    print(f"\n{passed} of {len(results)} models passed the forecast-quality gates; "
+          f"{edge} of them also passed the trading gates.")
 
 
 def cmd_cycle(cfg: AppConfig, args: argparse.Namespace) -> None:

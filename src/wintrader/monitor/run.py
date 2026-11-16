@@ -50,7 +50,7 @@ def _performance_flags(live: dict[str, float], backtest: dict[str, Any],
     if live["acc"] < backtest["acc"] - m.accuracy_tolerance:
         flags.append(f"accuracy live {live['acc']:.1%} vs backtest {backtest['acc']:.1%}")
     nominal = backtest["coverage_nominal"]
-    if abs(live["coverage"] - nominal) > 2 * cfg.production.gates.coverage_tolerance:
+    if abs(live["coverage"] - nominal) > 2 * cfg.production.gates.forecast.coverage_tolerance:
         flags.append(f"q10-q90 coverage live {live['coverage']:.1%} (target {nominal:.0%})")
     return flags
 

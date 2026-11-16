@@ -108,10 +108,12 @@ def latest_prediction(cfg: AppConfig, store: Store, symbol: str,
                 "version": int(last["model_version"]), "role": role,
                 "approved": bool(last["approved"]),
                 "gate_failures": json.loads(tags.get("gate_failures", "[]")),
+                "trading_edge": tags.get("trading_gates_passed") == "True",
+                "trading_failures": json.loads(tags.get("trading_failures", "[]")),
                 "feature_set_hash": tags.get("feature_set_hash"),
                 "trained_at": tags.get("trained_at"),
             },
         }, ""
     if versions[registry.CANDIDATE] is not None:
-        return None, "no approved model: the newest model failed the evaluation gates"
+        return None, "no approved model: the newest model failed the forecast-quality gates"
     return None, "no model registered"

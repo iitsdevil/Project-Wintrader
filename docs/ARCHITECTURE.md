@@ -283,6 +283,13 @@ weekly  ──> retrain: walk-forward validation ─> gates ─> fit on all data
 
 Decisions:
 
+- **Two sets of gates.** Forecast gates (base rate, pinball, calibration, coverage,
+  leakage flag) decide promotion; trading gates (baselines after costs, Deflated
+  Sharpe) only set the `trading_edge` label. The system's product is a calibrated
+  forecast, and a model can be a good forecast without being a profitable strategy.
+  The trade-off: a served model is no longer a claim of profitability, so every
+  response, the CLI and the dashboard say so when the trading gates failed. The
+  thresholds of both sets are unchanged from the single gate set they replace.
 - **Three data scopes, never mixed.** Validation behind the gates: development data.
   Production fit: all data (logged, no evaluation). Live scoring: only predictions
   stamped at or after `evaluation.holdout_end`. The holdout window itself is scored by

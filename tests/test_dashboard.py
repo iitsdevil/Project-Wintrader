@@ -192,8 +192,8 @@ def test_the_page_runs_and_labels_everything_as_forecasts_not_advice(deployed, m
     text = _texts(at)
     assert "Probabilistic forecasts, not advice." in at.warning[0].value
     assert text.count(data.DISCLAIMER) >= 2  # banner at the top and footer
-    assert "passed the evaluation gates" in text, [e.value for e in at.error]
-    assert "FAILED the evaluation gates" in text  # the rejected 4h model is marked
+    assert "passed the forecast-quality gates" in text, [e.value for e in at.error]
+    assert "FAILED the forecast-quality gates" in text  # the rejected 4h model is marked
     assert "no model registered" in text  # 1d
     assert "0 of 1 primary configurations beat every baseline after costs" in text
     assert "1 data feed(s) stale or failing" in text and "40% of features drifted" in text

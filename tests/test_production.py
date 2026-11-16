@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from tests.conftest import make_inputs
 from wintrader import registry, scheduler, training
-from wintrader.config import GateConfig, MarketRegimeConfig
+from wintrader.config import ForecastGateConfig, GateConfig, MarketRegimeConfig, TradingGateConfig
 from wintrader.holdout import HoldoutAccessError, holdout_access, live_only
 from wintrader.monitor import alerts
 from wintrader.monitor import run as monitor_run
@@ -36,9 +36,12 @@ from wintrader.store import ParquetStore
 
 SYMBOL, HORIZON = "RND/USDT", "4h"
 LENIENT = GateConfig(
-    min_effective_samples=1, max_brier_excess=1, max_pinball_excess=10, coverage_tolerance=0.5,
-    max_ece=0.9, forbid_leakage_flag=False, require_vol_beats_naive=False,
-    require_beats_buy_hold=False, require_beats_all_baselines=False, min_dsr=0)
+    forecast=ForecastGateConfig(
+        min_effective_samples=1, max_brier_excess=1, max_pinball_excess=10,
+        coverage_tolerance=0.5, max_ece=0.9, forbid_leakage_flag=False,
+        require_vol_beats_naive=False),
+    trading=TradingGateConfig(
+        require_beats_buy_hold=False, require_beats_all_baselines=False, min_dsr=0))
 PASSING = {
     "n_effective": 500.0, "brier": 0.248, "brier_prior": 0.25, "pinball": 0.0095,
     "pinball_base": 0.01, "coverage": 0.81, "coverage_nominal": 0.8, "ece": 0.01, "acc": 0.53,
@@ -106,24 +109,30 @@ def test_slow_features_are_judged_against_their_own_normal_drift():
 
 def test_gates_pass_a_good_validation_and_name_every_failure(cfg):
     g = cfg.production.gates
-    assert training.check_gates(PASSING, g) == []
-    cases = {
+    assert training.check_gates(PASSING, g) == ([], [])
+    forecast_cases = {
         "effective": {"n_effective": 20.0},
         "base rate": {"brier": 0.2510},
         "pinball": {"pinball": 0.0101},
         "coverage": {"coverage": 0.70},
         "calibration": {"ece": 0.05},
         "leakage": {"suspected_leakage": True},
+    }
+    trading_cases = {
         "buy-and-hold": {"beats_buy_hold": False},
         "naive baseline": {"beats_all_baselines": False},
         "Deflated": {"dsr": 0.2},
     }
-    for word, change in cases.items():
-        fails = training.check_gates({**PASSING, **change}, g)
-        assert len(fails) == 1 and word in fails[0], (word, fails)
-    everything = training.check_gates(
+    for word, change in forecast_cases.items():
+        fails, trading = training.check_gates({**PASSING, **change}, g)
+        assert len(fails) == 1 and word in fails[0] and trading == [], (word, fails, trading)
+    for word, change in trading_cases.items():  # a trading failure never blocks promotion
+        fails, trading = training.check_gates({**PASSING, **change}, g)
+        assert fails == [] and len(trading) == 1 and word in trading[0], (word, fails, trading)
+    cases = {**forecast_cases, **trading_cases}
+    fails, trading = training.check_gates(
         {**PASSING, **{k: v for c in cases.values() for k, v in c.items()}}, g)
-    assert len(everything) == len(cases)
+    assert (len(fails), len(trading)) == (len(forecast_cases), len(trading_cases))
 
 
 # ----------------------------------------------------------------------------- holdout
@@ -361,8 +370,8 @@ def test_second_retrain_promotes_and_keeps_the_old_model_in_shadow(prod):
 def test_a_model_that_fails_the_gates_is_registered_but_never_promoted(prod):
     c, store = prod["cfg"], prod["store"]
     strict = c.model_copy(update={"production": c.production.model_copy(update={
-        "gates": c.production.gates.model_copy(update={
-            "require_beats_all_baselines": True, "min_dsr": 0.999, "max_brier_excess": -0.05})})})
+        "gates": c.production.gates.model_copy(update={"forecast": c.production.gates.forecast
+                                               .model_copy(update={"max_brier_excess": -0.05})})})})
     third = training.retrain(strict, store)[0]
     assert third["version"] == 3 and not third["approved"] and third["gate_failures"]
     assert third["role"] == registry.CANDIDATE
@@ -397,7 +406,34 @@ def test_without_an_approved_model_the_api_refuses_unless_told_otherwise(prod, t
     body = ok.json()
     assert body["model"]["approved"] is False and body["model"]["role"] == "candidate"
     assert body["model"]["gate_failures"] == bundle.gate_failures
-    assert any("FAILED the evaluation gates" in w for w in body["warnings"])
+    assert any("FAILED the forecast-quality gates" in w for w in body["warnings"])
+
+
+def test_a_forecast_without_a_trading_edge_is_served_and_says_so(prod, tmp_path):
+    """Trading gates never block serving; they only decide the trading-edge label."""
+    c = prod["cfg"]
+    bundle = registry.load(c, SYMBOL, HORIZON)
+    bundle.gate_failures = []
+    for label, failures in (("noedge", ["strategy does not beat buy-and-hold after costs"]),
+                            ("edge", []), ("legacy", None)):
+        sub = c.model_copy(update={
+            "production": c.production.model_copy(
+                update={"model_name": label + "-{symbol}-{horizon}"}),
+            "data": c.data.model_copy(update={"data_dir": tmp_path / label})})
+        bundle.trading_failures = failures
+        assert bundle.approved and bundle.trading_edge is (label == "edge")
+        version = registry.register(sub, bundle)
+        assert registry.set_role(sub, SYMBOL, HORIZON, version, bundle.approved) == "champion"
+        client = TestClient(create_app(sub, ParquetStore(sub.data.data_dir)))
+        ok = client.get(f"/predict/RND-USDT?horizon={HORIZON}")
+        assert ok.status_code == 200
+        body = ok.json()
+        assert body["model"]["approved"] is True
+        assert body["model"]["trading_edge"] is (label == "edge")
+        assert body["model"]["trading_failures"] == (failures or [])
+        warned = any("NO demonstrated trading edge" in w for w in body["warnings"])
+        assert warned is (label != "edge")
+        assert registry.list_models(sub)[0]["trading_edge"] is (label == "edge")
 
 
 def test_registry_location_ignores_mlflows_own_environment_variable(prod, monkeypatch):
@@ -421,7 +457,8 @@ def test_health_and_models_endpoints(prod):
     assert health["data"][SYMBOL]["fresh"] is False
     models = client.get("/models").json()
     assert {m["version"] for m in models} >= {1, 2}
-    assert {"name", "role", "approved", "gate_failures", "trained_at"} <= set(models[0])
+    assert {"name", "role", "approved", "trading_edge", "gate_failures", "trading_failures",
+            "trained_at"} <= set(models[0])
 
 
 # -------------------------------------------------------------------------- monitoring

@@ -53,8 +53,9 @@ def _serving_role(cfg: AppConfig, symbol: str, horizon: str) -> str | None:
 def current_forecasts(cfg: AppConfig, store: Store, close: dict[str, pd.Series],
                       now: pd.Timestamp | None = None) -> pd.DataFrame:
     """Newest logged forecast per asset and horizon, with the return quantiles turned
-    into a price band. Forecasts of models that failed the gates are included and
-    marked ``approved=False`` so the operator sees them for what they are."""
+    into a price band. Forecasts of models that failed the forecast gates are included
+    and marked ``approved=False`` so the operator sees them for what they are;
+    ``trading_edge`` says whether the model also passed the trading gates."""
     now = now if now is not None else pd.Timestamp.now(tz="UTC")
     qcols = quantile_columns(cfg.targets.quantiles)
     bar = timeframe_to_timedelta(cfg.data.base_timeframe)
@@ -72,9 +73,11 @@ def current_forecasts(cfg: AppConfig, store: Store, close: dict[str, pd.Series],
             price = float(close[symbol].get(preds.index[-1], np.nan))
             step = timeframe_to_timedelta(horizon)
             age = now - as_of
+            tags = registry.version_tags(cfg, symbol, horizon, int(last["model_version"]))
             rows.append({
                 "symbol": symbol, "horizon": horizon, "status": "ok",
                 "approved": bool(last["approved"]), "role": role,
+                "trading_edge": tags.get("trading_gates_passed") == "True",
                 "version": int(last["model_version"]), "as_of": as_of, "target_time": as_of + step,
                 "age_hours": age / pd.Timedelta(hours=1),
                 "stale": bool(age > step * cfg.serving.stale_after_bars),
@@ -157,7 +160,8 @@ def live_vs_backtest(cfg: AppConfig, store: Store, close: dict[str, pd.Series]) 
                 continue
             row: dict[str, Any] = {
                 "symbol": symbol, "horizon": horizon, "role": role, "version": bundle.version,
-                "approved": bundle.approved, "logged": 0 if preds is None else len(preds)}
+                "approved": bundle.approved, "trading_edge": bundle.trading_edge,
+                "logged": 0 if preds is None else len(preds)}
             for k in ("acc", "brier", "ece", "coverage"):
                 row[f"backtest_{k}"] = bundle.validation.get(k)
             row["backtest_sharpe"] = bundle.validation.get("strategy_sharpe")

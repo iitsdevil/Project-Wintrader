@@ -1,8 +1,9 @@
 """HTTP API: /predict/{symbol}, /health, /models.
 
 Forecasts are probabilities with uncertainty, never certainties, and every response
-says which model version produced it and whether that model passed the evaluation
-gates. By default only approved models are served.
+says which model version produced it, whether that model passed the forecast-quality
+gates (``approved``) and whether it also showed a trading edge after costs
+(``trading_edge``). By default only approved models are served.
 """
 
 from __future__ import annotations
@@ -33,8 +34,10 @@ class ModelInfo(BaseModel):
     name: str
     version: int
     role: str
-    approved: bool
+    approved: bool  # passed the forecast-quality gates
     gate_failures: list[str]
+    trading_edge: bool  # also beat the baselines after costs in validation
+    trading_failures: list[str]
     feature_set_hash: str | None
     trained_at: str | None
 
@@ -93,7 +96,10 @@ def create_app(cfg: AppConfig, store: Store | None = None) -> FastAPI:
         if age > limit:
             warnings.append(f"forecast is {age.total_seconds() / 3600:.1f}h old")
         if not pred["model"]["approved"]:
-            warnings.append("model FAILED the evaluation gates: no demonstrated edge")
+            warnings.append("model FAILED the forecast-quality gates: do not rely on it")
+        elif not pred["model"]["trading_edge"]:
+            warnings.append("forecast quality validated, but NO demonstrated trading edge: "
+                            "trading this forecast did not beat the baselines after costs")
         return {**pred, "timestamp": now.isoformat(timespec="seconds"),
                 "stale": bool(age > limit), "warnings": warnings}
 
@@ -125,6 +131,8 @@ def create_app(cfg: AppConfig, store: Store | None = None) -> FastAPI:
                           "models_with_alerts": sum(1 for m in rep["models"] if m.get("alerts"))}
         return {"status": "ok" if ok else "degraded", "time": now.isoformat(timespec="seconds"),
                 "data": bars, "registry": registry_ok, "approved_models": champions,
+                "models_with_trading_edge": sum(
+                    1 for m in models if m["role"] == registry.CHAMPION and m["trading_edge"]),
                 "registered_versions": len(models), "last_monitoring": monitoring}
 
     @app.get("/models")

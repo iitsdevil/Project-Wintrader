@@ -110,11 +110,15 @@ with tabs[0]:
                     f"({pct(row['q10'])} / {pct(row['q50'], 2)} / {pct(row['q90'])})")
                 st.caption(f"Confidence: {row['confidence']} · regime: {row['regime']} · "
                            f"forecast volatility {pct(row['vol'])}")
-                if row["approved"]:
-                    st.caption(f"✅ model v{int(row['version'])} passed the evaluation gates")
+                if row["approved"] and row["trading_edge"]:
+                    st.caption(f"✅ model v{int(row['version'])} passed the forecast-quality "
+                               "and trading gates")
+                elif row["approved"]:
+                    st.caption(f"✅ model v{int(row['version'])} passed the forecast-quality "
+                               "gates · ⚠️ no demonstrated trading edge after costs")
                 else:
-                    st.caption(f"⛔ model v{int(row['version'])} FAILED the evaluation gates — "
-                               "no demonstrated edge; shown for monitoring only")
+                    st.caption(f"⛔ model v{int(row['version'])} FAILED the forecast-quality "
+                               "gates — shown for monitoring only")
                 stale = " · ⚠️ stale" if row["stale"] else ""
                 st.caption(f"As of {row['as_of']:%Y-%m-%d %H:%M} UTC{stale}")
 
@@ -137,7 +141,7 @@ with tabs[1]:
                        "outcomes, not a price target.")
             unapproved = mine[(mine["status"] == "ok") & (mine["approved"] == False)]  # noqa: E712
             if len(unapproved):
-                st.caption("⛔ Horizons from models that failed the evaluation gates: "
+                st.caption("⛔ Horizons from models that failed the forecast-quality gates: "
                            + ", ".join(unapproved["horizon"]))
         else:
             st.caption("No forward-looking forecast to draw (none logged, or all are stale).")
@@ -183,7 +187,8 @@ with tabs[3]:
         view = pd.DataFrame({
             "Asset": live["symbol"], "Horizon": live["horizon"],
             "Model": "v" + live["version"].astype(str) + " " + live["role"],
-            "Gates": live["approved"].map({True: "✅ passed", False: "⛔ failed"}),
+            "Forecast gates": live["approved"].map({True: "✅ passed", False: "⛔ failed"}),
+            "Trading edge": live["trading_edge"].map({True: "✅ shown", False: "⚠️ not shown"}),
             "Resolved": live.get("live_n", pd.Series(0, index=live.index)).fillna(0).astype(int),
             "Enough data": live["enough_live_data"].map({True: "yes", False: "not yet"}),
         })

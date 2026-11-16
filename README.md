@@ -129,12 +129,20 @@ run. `GET /models` lists every registered version.
 
 ### Gates, promotion, rollback
 
-- Gates are in `production.gates`. A model must beat the base rate (Brier), the
-  unconditional quantiles (pinball), be calibrated, cover ~80% with q10-q90, and its
-  strategy must beat buy-and-hold and the naive baselines after costs with a Deflated
-  Sharpe Ratio of at least 0.5 across every variant ever tried.
-- A model that passes becomes `champion`; the old champion becomes `previous` and keeps
-  predicting in shadow. A model that fails is registered as `candidate` and is **not
+- Gates are in `production.gates`, in two sets that answer different questions.
+  - `forecast`: is this a trustworthy probabilistic forecast? The model must beat the
+    base rate (Brier) and the unconditional quantiles (pinball), be calibrated, cover
+    ~80% with q10-q90 and carry no leakage flag. These gates decide promotion.
+  - `trading`: does trading the forecast pay? The primary strategy must beat
+    buy-and-hold and the naive baselines after costs with a Deflated Sharpe Ratio of
+    at least 0.5 across every variant ever tried. These gates never decide promotion;
+    they set `trading_edge`.
+- A model that passes the forecast gates becomes `champion` (`approved: true`); the old
+  champion becomes `previous` and keeps predicting in shadow. If it fails a trading
+  gate it is still served, with `trading_edge: false`, the failed gates listed and a
+  warning in every response and on the dashboard: a calibrated forecast is not a
+  profitable strategy.
+- A model that fails a forecast gate is registered as `candidate` and is **not
   served**: `/predict` answers 409 with the list of failed gates. Set
   `serving.serve_unapproved: true` to serve it anyway, marked `approved: false`.
 - Monitoring compares the champion's live Brier score with the previous model's on the

@@ -315,16 +315,22 @@ production:
   reference_sample: 1000
   top_features: 5
   gates:
-    min_effective_samples: 100
-    max_brier_excess: 0.0          # must be at least as good as the base rate
-    max_pinball_excess: 0.0        # (pinball - unconditional) / unconditional
-    coverage_tolerance: 0.05       # q10-q90 must cover 75% - 85%
-    max_ece: 0.03
-    forbid_leakage_flag: true
-    require_vol_beats_naive: false
-    require_beats_buy_hold: true         # backtest.primary strategy, after costs
-    require_beats_all_baselines: true
-    min_dsr: 0.5
+    # Forecast quality: a model that passes all of these is promoted and served as a
+    # calibrated forecast.
+    forecast:
+      min_effective_samples: 100
+      max_brier_excess: 0.0          # must be at least as good as the base rate
+      max_pinball_excess: 0.0        # (pinball - unconditional) / unconditional
+      coverage_tolerance: 0.05       # q10-q90 must cover 75% - 85%
+      max_ece: 0.03
+      forbid_leakage_flag: true
+      require_vol_beats_naive: false
+    # Trading edge: never decides promotion. A served model that fails any of these
+    # is labelled "no demonstrated trading edge" everywhere it appears.
+    trading:
+      require_beats_buy_hold: true         # backtest.primary strategy, after costs
+      require_beats_all_baselines: true
+      min_dsr: 0.5
   rollback:
     min_effective_samples: 50
     brier_margin: 0.002            # vs the previous model's shadow predictions (or the base rate)
