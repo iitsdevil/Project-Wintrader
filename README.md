@@ -90,6 +90,20 @@ before exposing them.
 
 Models then live in `mlflow.db` + `mlartifacts/` next to the project.
 
+### Keep live data running on Windows
+
+```bash
+powershell -File scripts\install_scheduler_task.ps1
+```
+
+This registers a per-user task, "Wintrader Scheduler", that starts
+`scripts\run_scheduler.cmd` at logon. The launcher runs `wintrader schedule` and
+restarts it a minute after any exit; output goes to `logs\scheduler.log`. Nothing
+runs while the PC is asleep or off: price bars are back-filled on the next cycle,
+but open interest and long/short ratio older than 30 days are lost. Run only one
+scheduler at a time. Remove the task with
+`Unregister-ScheduledTask -TaskName "Wintrader Scheduler"`.
+
 ### Dashboard
 
 ```bash

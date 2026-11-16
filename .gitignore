@@ -10,3 +10,4 @@ mlruns/
 mlflow.db
 mlartifacts/
 .claude/
+/logs/
