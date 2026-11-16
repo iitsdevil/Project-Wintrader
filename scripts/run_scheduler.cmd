@@ -1,5 +1,5 @@
 @echo off
-title Wintrader scheduler - closing this window stops live data
+title Wintrader scheduler - DO NOT CLOSE (minimise it): closing stops live forecasts
 rem Keeps the Wintrader scheduler running: restarts it a minute after any exit.
 rem Started at logon by the "Wintrader Scheduler" task (see README).
 rem   logs\wintrader.log          application log, rotated (5 files of 5 MB)

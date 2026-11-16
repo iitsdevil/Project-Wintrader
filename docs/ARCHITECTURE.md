@@ -49,14 +49,19 @@ src/wintrader/
     live.py                   prediction log, outcomes, live metrics, paper trading
     alerts.py                 Discord / Telegram
     run.py                    the monitoring job, including automatic rollback
+    live_report.py            weekly live report: ledger metrics vs backtest band
   scheduler.py              APScheduler: cycle at bar close, monitor daily, retrain weekly,
                             heartbeat, backup, watchdog
   ops.py, backup.py         run status, self-checks, heartbeat; backup and restore
+  ledger.py                 inputs hash; outcomes of live forecasts, written once
+  risk.py                   risk-sizing aid from the volatility and range forecast
+  cards.py                  model cards generated from the registry
   dashboard/                SHOW (Streamlit, read-only)
     data.py                   frames: forecasts + price bands, cone, indicators, regime, live table
     charts.py                 Plotly figures
     app.py                    the page
-  research/                 open studies on development data: snr (sanity), volatility
+  research/                 open studies on development data: snr (sanity), volatility,
+                            sizing (volatility-targeted position size)
     archive/                  CLOSED single-asset direction studies and the models only
                               they use; blocked by a config flag (docs/RESEARCH_LOG.md)
   cli.py                    one command per job; the list is in COMMANDS

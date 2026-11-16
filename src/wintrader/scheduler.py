@@ -5,6 +5,7 @@
     monitor   daily: feed staleness, drift, live vs backtest, rollback, alerts
     retrain   weekly: walk-forward validation, gates, register, promote
     heartbeat daily: one status message
+    live_report weekly: live forecasts against the backtest, saved and sent
     backup    nightly: archive of the file-based state
     watchdog  every few minutes: late cycle, full disk, unreachable database
 
@@ -27,7 +28,7 @@ from wintrader import backup, ledger, ops, training
 from wintrader.config import AppConfig
 from wintrader.data.ohlcv import timeframe_to_timedelta
 from wintrader.ingest import build_jobs, run_jobs
-from wintrader.monitor import alerts
+from wintrader.monitor import alerts, live_report
 from wintrader.monitor import run as monitor_run
 from wintrader.serve import service
 from wintrader.store import ParquetStore
@@ -134,6 +135,9 @@ def build_scheduler(cfg: AppConfig, store: Store | None = None, blocking: bool =
     sched.add_job(_guarded("heartbeat", cfg, lambda: ops.heartbeat(cfg, store)),
                   CronTrigger.from_crontab(cfg.scheduler.heartbeat_cron, timezone="UTC"),
                   id="heartbeat", **common)
+    sched.add_job(_guarded("live_report", cfg, lambda: live_report.run(cfg, store)),
+                  CronTrigger.from_crontab(cfg.scheduler.live_report_cron, timezone="UTC"),
+                  id="live_report", **common)
     sched.add_job(_guarded("backup", cfg, lambda: backup.create_backup(cfg)),
                   CronTrigger.from_crontab(cfg.scheduler.backup_cron, timezone="UTC"),
                   id="backup", **common)

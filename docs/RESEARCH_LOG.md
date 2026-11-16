@@ -6,7 +6,7 @@ trial count.** The count matters: the Deflated Sharpe Ratio discounts a result b
 number of variants tried, so an unlogged trial makes every later result look better
 than it is.
 
-- **Trials so far: 789.**
+- **Trials so far: 807.**
 - **Best Deflated Sharpe Ratio so far: 0.01** (the gate is 0.5).
 - **Status: single-asset direction tuning is closed** (see "Conclusion").
 
@@ -105,3 +105,32 @@ the top, and say plainly whether the rule was met.
 |---|---|---|---|---|---|
 | 2026-11-16 | `execution` | Does trading less leave an edge? Read the `nested` result only. | 288 | 780 | No positive nested result. |
 | 2026-11-16 | `orderflow` | Enable the group only if Brier improves in at least 8 of 9 cells. | 9 | 789 | 3 of 9. Group stays off. |
+| 2026-11-17 | `sizing` | Long-only BTC sized by forecast volatility (targets 20/30/40%, horizons 1h/4h/1d, rebalance band 0 and 10%). USEFUL only if Sharpe AND drawdown beat buy-and-hold at every target and Sharpe beats a constant position of the same average size. | 18 | 807 | Not useful at any horizon. See below. |
+
+## Risk sizing (not direction research)
+
+`wintrader research --step sizing`, `results/sizing.csv`, development data, after costs,
+primary rebalance band 10%. Buy-and-hold BTC over the same bars: Sharpe 0.54, maximum
+drawdown -67%.
+
+| Volatility forecast | Target | Sharpe | Max drawdown | Turnover (x capital / year) | Realised vol | Constant-size benchmark: Sharpe / drawdown |
+|---|---|---|---|---|---|---|
+| 1d model | 20% | 0.31 | -32% | 49 | 22% | 0.54 / -40% |
+| 1d model | 30% | 0.41 | -41% | 50 | 32% | 0.54 / -53% |
+| 1d model | 40% | 0.43 | -51% | 35 | 40% | 0.54 / -61% |
+| 4h model | 30% | 0.20 | -48% | 249 | 34% | 0.53 / -57% |
+| 1h model | 30% | -0.18 | -60% | 418 | 38% | 0.54 / -62% |
+| trailing (naive) | 30% | 0.20 | -49% | 91 | 32% | |
+
+- **Sharpe is lower than buy-and-hold in every case.** Scaling down when volatility is
+  forecast high did not improve the return per unit of risk; the rebalancing costs
+  and missed rebounds outweigh it.
+- **Drawdowns are smaller, and with the 1d forecast smaller than simply holding
+  less.** At a 20% target the drawdown is -32% against -40% for a constant position of
+  the same average size. That is the one thing the volatility forecast buys.
+- **The 1d forecast hits its target** (realised 22 / 32 / 40% for targets 20 / 30 / 40%)
+  and beats trailing volatility at every target. The 1h and 4h forecasts trade far too
+  much to be used this way.
+- Verdict by the pre-set rule: not useful as a way to beat buy-and-hold. It is a
+  drawdown-control tool with a cost in Sharpe, and is offered as such in the risk
+  tool (`GET /risk/{symbol}`), never as a signal.

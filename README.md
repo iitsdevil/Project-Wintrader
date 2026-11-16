@@ -16,6 +16,9 @@ Design and data-flow diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   [docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md). Single-asset direction tuning is closed
   and blocked by `research.allow_single_asset_direction_tuning: false`. Append every
   new experiment and its trial count to that log.
+- **Live record:** every served forecast goes into an immutable ledger and its outcome
+  is recorded once the horizon has passed; a weekly report compares live results with
+  the backtest. See "Live ledger, weekly report and risk tool".
 - **Final-test holdout** (2026-02-14 to 2026-11-15): locked, never evaluated.
 - **CI:** ruff, mypy and the test suite run on every push (`.github/workflows/ci.yml`).
 
@@ -144,9 +147,10 @@ powershell -File scripts\install_scheduler_task.ps1
 This registers a per-user task, "Wintrader Scheduler", that starts
 `scripts\run_scheduler.cmd` at logon. The launcher runs `wintrader schedule` and
 restarts it a minute after any exit; the application log is `logs\wintrader.log`
-(rotated, five files of 5 MB). The task shows a console window, and closing that
-window stops the scheduler: this is a stopgap until the Docker stack runs on an
-always-on machine. Nothing
+(rotated, five files of 5 MB). The task shows a console window, and **closing that
+window stops the scheduler**: minimise it instead. Running it without a window does
+not work with a Microsoft Store Python (three ways were tried), so this is a stopgap
+until the Docker stack runs on an always-on machine. Nothing
 runs while the PC is asleep or off: price bars are back-filled on the next cycle,
 but open interest and long/short ratio older than 30 days are lost. Run only one
 scheduler at a time. Remove the task with
@@ -199,6 +203,34 @@ run. `GET /models` lists every registered version.
 - Gate validation uses development data only while the final-test holdout is locked.
   The production fit uses all data and is recorded in `results/holdout_access.log`.
   Live monitoring scores only predictions made after `evaluation.holdout_end`.
+
+### Live ledger, weekly report and risk tool
+
+- **Ledger.** A forecast is written when it is issued (decision time, model version,
+  a hash of the exact inputs, P(up), quantiles, volatility) and never changed. When
+  its horizon has passed, the outcome (realised return, direction, volatility, both
+  prices, and the naive volatility forecast as it stood then) is written once to a
+  separate `outcomes/...` dataset. Later price revisions do not alter it. Forecasts
+  that were never made are in `missed/...`.
+- **Weekly live report.** Monday 08:30 UTC, or on demand:
+
+```bash
+.venv\Scripts\python -m wintrader live-report
+```
+
+  It writes `reports/live/latest.html` (and a dated copy) and sends a summary plus the
+  file to Telegram/Discord: forecasts made, live Brier score next to the backtest, a
+  calibration curve, q10-q90 coverage and the volatility forecast's error against
+  trailing volatility. A model is **flagged** when a live metric falls outside the
+  central 95% of the same metric over same-length windows of its walk-forward
+  backtest. Nothing is judged below 30 independent forecasts.
+- **Risk tool.** `GET /risk/{symbol}?horizon=4h&account=10000&risk_pct=1&stop_mult=2&target_vol=0.3`
+  and the dashboard's "Risk sizing" tab: forecast volatility, the 10%-90% range, a
+  stop distance (a multiple of forecast volatility) and two position sizes, one for a
+  fixed account risk and one for a volatility target. **It is a risk-sizing aid, not
+  a trade signal:** it never reports direction, and it only uses models that passed
+  the forecast-quality gates. In the walk-forward study, sizing BTC by forecast
+  volatility cut drawdowns but lowered the Sharpe ratio (`docs/RESEARCH_LOG.md`).
 
 ### Alerts
 

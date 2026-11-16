@@ -456,6 +456,7 @@ class SchedulerConfig(_Strict):
     monitor_cron: str
     retrain_cron: str
     heartbeat_cron: str  # daily status message
+    live_report_cron: str  # weekly live-performance report
     backup_cron: str  # nightly backup of the file-based state
     watchdog_minutes: int = Field(gt=0)  # how often the self-checks run
     misfire_grace_s: int = Field(gt=0)
@@ -465,6 +466,14 @@ class AlertConfig(_Strict):
     cooldown_hours: float = Field(ge=0)  # the same alert is not repeated within this time
     timeout_s: float = Field(gt=0)
     state: Path
+
+
+class LiveReportConfig(_Strict):
+    dir: Path  # dated HTML reports, latest.html and latest.json
+    min_effective_samples: float = Field(gt=0)  # independent forecasts before judging
+    band: tuple[float, float]  # quantiles of the backtest window distribution
+    min_windows: int = Field(gt=1)  # backtest windows needed for a band
+    bins: int = Field(gt=1)  # calibration curve
 
 
 class MonitoringConfig(_Strict):
@@ -481,6 +490,7 @@ class MonitoringConfig(_Strict):
     ece_tolerance: float = Field(ge=0)
     accuracy_tolerance: float = Field(ge=0)
     report: Path
+    live_report: LiveReportConfig
     alerts: AlertConfig
 
 

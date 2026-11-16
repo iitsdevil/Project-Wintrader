@@ -381,6 +381,7 @@ scheduler:
   monitor_cron: "15 0 * * *"       # daily 00:15 UTC
   retrain_cron: "30 1 * * sun"     # weekly, Sunday 01:30 UTC
   heartbeat_cron: "0 8 * * *"      # daily status message, 08:00 UTC
+  live_report_cron: "30 8 * * mon" # weekly live report, Monday 08:30 UTC
   backup_cron: "30 2 * * *"        # nightly, 02:30 UTC
   watchdog_minutes: 15
   misfire_grace_s: 600
@@ -413,6 +414,12 @@ monitoring:
   ece_tolerance: 0.03
   accuracy_tolerance: 0.05
   report: reports/monitoring.json
+  live_report:                     # weekly: live forecasts against the backtest
+    dir: reports/live
+    min_effective_samples: 30      # nothing is judged or flagged below this
+    band: [0.025, 0.975]           # of the metric over same-length backtest windows
+    min_windows: 20
+    bins: 10
   alerts: {cooldown_hours: 6, timeout_s: 10, state: reports/alerts_state.json}
 
 # Risk-sizing aid (GET /risk/{symbol}, dashboard tab). Not a trade signal.

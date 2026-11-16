@@ -233,7 +233,8 @@ def test_scheduler_has_the_three_jobs_and_a_failing_job_alerts(cfg, tmp_path, mo
         "alerts": cfg.monitoring.alerts.model_copy(update={"state": tmp_path / "s.json"})})})
     sched = scheduler.build_scheduler(c, ParquetStore(tmp_path), blocking=False)
     jobs = {j.id: str(j.trigger) for j in sched.get_jobs()}
-    assert set(jobs) == {"cycle", "monitor", "retrain", "heartbeat", "backup", "watchdog"}
+    assert set(jobs) == {"cycle", "monitor", "retrain", "heartbeat", "backup", "watchdog",
+                         "live_report"}
     assert "0:15:00" in jobs["watchdog"]
     assert "hour='*/1'" in jobs["cycle"] and "second='30'" in jobs["cycle"]
     assert "day_of_week='sun'" in jobs["retrain"]
