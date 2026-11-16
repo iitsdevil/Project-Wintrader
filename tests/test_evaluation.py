@@ -382,7 +382,7 @@ def _runs(signal: pd.Series) -> list[int]:
 
 def test_sticky_signal_without_memory_is_the_plain_threshold_rule():
     from wintrader.backtest import signal_from_proba
-    from wintrader.research.execution import sticky_signal
+    from wintrader.research.archive.execution import sticky_signal
 
     p = _noisy_p()
     for short in (True, False):
@@ -391,7 +391,7 @@ def test_sticky_signal_without_memory_is_the_plain_threshold_rule():
 
 
 def test_hysteresis_and_minimum_hold_trade_less_and_never_look_ahead():
-    from wintrader.research.execution import sticky_signal
+    from wintrader.research.archive.execution import sticky_signal
 
     p = _noisy_p()
     plain = sticky_signal(p, 0.02, 0.02, 0, True)
@@ -412,7 +412,7 @@ def test_hysteresis_and_minimum_hold_trade_less_and_never_look_ahead():
 
 
 def test_cost_filter_only_blocks_new_positions(cfg):
-    from wintrader.research.execution import round_trip_cost, rule_position, sticky_signal
+    from wintrader.research.archive.execution import round_trip_cost, rule_position, sticky_signal
 
     p = _noisy_p()
     ok = pd.Series(np.arange(len(p)) % 2 == 0, index=p.index)
@@ -427,7 +427,7 @@ def test_cost_filter_only_blocks_new_positions(cfg):
 
 
 def test_nested_choice_sees_earlier_folds_only():
-    from wintrader.research.execution import nested_choice
+    from wintrader.research.archive.execution import nested_choice
 
     net = pd.DataFrame({"a": [0.1, 0.1, -0.5, -0.5, 0.2], "b": [-0.1, 0.05, 0.3, 0.3, -9.0],
                         "c": [-0.2] * 5})
@@ -441,8 +441,8 @@ def test_nested_choice_sees_earlier_folds_only():
 
 
 def test_execution_study_reuses_cached_forecasts_and_counts_its_trials(report, bt_cfg):
+    from wintrader.research.archive.execution import rules, run_study
     from wintrader.research.common import load_trials
-    from wintrader.research.execution import rules, run_study
 
     inputs = make_inputs(4500)
     table = run_study(bt_cfg, ["RND/USDT"], lambda s: inputs)

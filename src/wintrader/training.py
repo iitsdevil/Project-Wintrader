@@ -193,7 +193,7 @@ def retrain_symbol(cfg: AppConfig, store: Store, symbol: str,
             role = set_role(cfg, symbol, horizon, version, bundle.approved)
             log.info("%s %s: version %d -> %s (%d forecast gates failed, %d trading gates "
                      "failed)", symbol, horizon, version, role, len(bundle.gate_failures),
-                     len(bundle.trading_failures))
+                     len(bundle.trading_failures or []))
             results.append({"symbol": symbol, "horizon": horizon, "version": version,
                             "role": role, "approved": bundle.approved,
                             "trading_edge": bundle.trading_edge,

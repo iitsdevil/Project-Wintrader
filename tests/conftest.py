@@ -97,6 +97,9 @@ def cfg(tmp_path_factory) -> AppConfig:
     return base.model_copy(update={
         "features": base.features.model_copy(update={"derivatives": deriv, "groups": groups}),
         "ops": ops, "monitoring": monitoring,
+        # the archived studies are still tested; production keeps them blocked
+        "research": base.research.model_copy(
+            update={"allow_single_asset_direction_tuning": True}),
         # tests never write to the real experiment store
         "tracking": base.tracking.model_copy(update={"enabled": False}),
     })

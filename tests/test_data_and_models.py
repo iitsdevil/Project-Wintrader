@@ -6,7 +6,7 @@ from tests.conftest import make_ohlcv
 from wintrader.data.ohlcv import clean_ohlcv, timeframe_to_timedelta
 from wintrader.features.inputs import FeatureInputs
 from wintrader.models.gbm import quantile_columns
-from wintrader.pipeline import latest_forecast, make_dataset
+from wintrader.pipeline import make_dataset
 
 
 def test_timeframe_parsing():
@@ -35,10 +35,3 @@ def test_predictions_are_well_formed(ohlcv, small_cfg):
     assert (preds["vol"] > 0).all()
     assert preds.index.is_monotonic_increasing and preds.index.is_unique
 
-
-def test_latest_forecast_shape(ohlcv, small_cfg):
-    out = latest_forecast(FeatureInputs(ohlcv, "1h"), small_cfg)
-    assert set(out["horizons"]) == set(small_cfg.targets.horizons)
-    one = out["horizons"]["1h"]
-    assert {"p_up", "q10", "q50", "q90", "vol", "confidence"} <= set(one)
-    assert one["q10"] <= one["q50"] <= one["q90"]

@@ -16,14 +16,13 @@ import pandas as pd
 from wintrader import metrics as M
 from wintrader.backtest import overlap_position, run_backtest, signal_from_proba
 from wintrader.config import AppConfig
-from wintrader.cv import final_split, walk_forward_splits
-from wintrader.data.ohlcv import timeframe_to_timedelta
+from wintrader.cv import walk_forward_splits
 from wintrader.features.build import build_feature_matrix
 from wintrader.features.indicators import ema
 from wintrader.features.inputs import FeatureInputs
 from wintrader.holdout import guard_development
 from wintrader.models.gbm import HorizonModel, quantile_columns
-from wintrader.regime import confidence_label, regime_labels
+from wintrader.regime import regime_labels
 from wintrader.targets import TARGET_PREFIX, build_targets, horizon_targets
 
 log = logging.getLogger(__name__)
@@ -76,7 +75,9 @@ def walk_forward_predictions(
     for i, fold in enumerate(walk_forward_splits(len(x), h, cfg.cv)):
         model = _fit_model(x, y, fold.fit, fold.calib, cfg)
         pred = model.predict(x.iloc[fold.test])
-        gain = model.direction.clf.booster_.feature_importance(importance_type="gain")
+        clf = model.direction.clf
+        assert clf is not None
+        gain = clf.booster_.feature_importance(importance_type="gain")
         gains.append(pd.Series(gain / max(gain.sum(), 1e-12), index=x.columns, name=i))
         # Unconditional baselines estimated on this fold's training data only.
         y_train = y.iloc[np.concatenate([fold.fit, fold.calib])]
@@ -196,23 +197,3 @@ def evaluate_symbol(inputs: FeatureInputs, cfg: AppConfig) -> dict[str, HorizonR
         name: evaluate_horizon(x, y, ohlcv["close"], name, cfg) for name in cfg.targets.horizons
     }
 
-
-def latest_forecast(inputs: FeatureInputs, cfg: AppConfig) -> dict[str, Any]:
-    """Forecast from the most recent closed bar, training on every already-labelled row."""
-    x, y_all = make_dataset(inputs, cfg)
-    close = inputs.ohlcv["close"]
-    regime = regime_labels(close, cfg.regime).iloc[-1]
-    as_of = x.index[-1] + timeframe_to_timedelta(cfg.data.base_timeframe)
-    horizons: dict[str, Any] = {}
-    for name, h in cfg.targets.horizons.items():
-        fit, calib = final_split(len(x), h, cfg.cv)
-        model = _fit_model(x, horizon_targets(y_all, name), fit, calib, cfg)
-        row = model.predict(x.iloc[[-1]]).iloc[0]
-        horizons[name] = {
-            **{k: float(v) for k, v in row.items()},
-            "confidence": confidence_label(float(row["p_up"]), cfg.regime),
-        }
-    return {
-        "as_of": as_of.isoformat(), "last_close": float(close.iloc[-1]),
-        "regime": regime, "horizons": horizons,
-    }

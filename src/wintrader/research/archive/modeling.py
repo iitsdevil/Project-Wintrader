@@ -20,9 +20,14 @@ from wintrader import metrics as M
 from wintrader.config import AppConfig
 from wintrader.cv import walk_forward_splits
 from wintrader.features.indicators import ema
-from wintrader.features.selection import rank_features_dual, selection_stability, stable_features
 from wintrader.models.gbm import DirectionModel, QuantileModel, calibrate, quantile_columns
-from wintrader.models.linear import LogisticModel
+from wintrader.research.archive import closed_study
+from wintrader.research.archive.linear import LogisticModel
+from wintrader.research.archive.selection import (
+    rank_features_dual,
+    selection_stability,
+    stable_features,
+)
 from wintrader.research.common import DevData, direction_row, horizon_y, walk_forward_direction
 from wintrader.tracking import feature_set_hash
 
@@ -72,6 +77,7 @@ def _quantile_metrics(yr: np.ndarray, q: np.ndarray, quantiles: list[float]) -> 
 
 
 # --- 1, 2, 5, 6: baselines, LightGBM, logistic, blend, calibration ---------------------
+@closed_study
 def models_study(data: DevData, cfg: AppConfig) -> Tables:
     quantiles, qcols = cfg.targets.quantiles, quantile_columns(cfg.targets.quantiles)
     log_c, x, s = np.log(data.close), data.x, cfg.strategy
@@ -160,10 +166,11 @@ def models_study(data: DevData, cfg: AppConfig) -> Tables:
 
 
 # --- 3: sequence model ------------------------------------------------------------------
+@closed_study
 def sequence_study(data: DevData, cfg: AppConfig) -> Tables:
     """GRU vs LightGBM on the SAME out-of-sample rows. Needs ``models_study`` to have
     stored LightGBM's predictions first."""
-    from wintrader.models.sequence import SequenceModel  # lazy: torch is heavy
+    from wintrader.research.archive.sequence import SequenceModel  # lazy: torch is heavy
 
     seq, reg = cfg.modeling.sequence, data.registry
     quantiles, qcols = cfg.targets.quantiles, quantile_columns(cfg.targets.quantiles)
@@ -253,6 +260,7 @@ def per_regime_predictions(data: DevData, y: pd.DataFrame, h: int, cfg: AppConfi
     return preds
 
 
+@closed_study
 def regime_study(data: DevData, cfg: AppConfig) -> Tables:
     rows = []
     regime_cols = set(data.registry.names(group="regime"))
@@ -279,8 +287,9 @@ def regime_study(data: DevData, cfg: AppConfig) -> Tables:
 
 
 # --- 7: nested Optuna tuning -------------------------------------------------------------
+@closed_study
 def tuning_study(data: DevData, cfg: AppConfig) -> Tables:
-    from wintrader.models.tuning import tune_lgbm  # lazy: optuna
+    from wintrader.research.archive.tuning import tune_lgbm  # lazy: optuna
 
     t, x = cfg.modeling.tuning, data.x
     rows, chosen = [], []
@@ -314,6 +323,7 @@ def tuning_study(data: DevData, cfg: AppConfig) -> Tables:
 
 
 # --- 8: SHAP + permutation, unstable features dropped ------------------------------------
+@closed_study
 def stable_selection_study(data: DevData, cfg: AppConfig) -> Tables:
     s = cfg.modeling.stable_selection
     rows, features = [], []

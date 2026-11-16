@@ -6,18 +6,15 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import wintrader.research.modeling as modeling
+import wintrader.research.archive.modeling as modeling
 from tests.conftest import make_inputs
 from wintrader import metrics as M
 from wintrader.cv import walk_forward_splits
-from wintrader.features.selection import rank_features_dual, stable_features
 from wintrader.models.gbm import calibrate
-from wintrader.models.linear import LogisticModel
-from wintrader.models.sequence import SequenceModel
-from wintrader.models.tuning import tune_lgbm
 from wintrader.research import summarize
-from wintrader.research.common import horizon_y, prepare, save
-from wintrader.research.modeling import (
+from wintrader.research.archive.direction import ablation_study
+from wintrader.research.archive.linear import LogisticModel
+from wintrader.research.archive.modeling import (
     blend,
     models_study,
     per_regime_predictions,
@@ -27,7 +24,10 @@ from wintrader.research.modeling import (
     stable_selection_study,
     tuning_study,
 )
-from wintrader.research.studies import ablation_study
+from wintrader.research.archive.selection import rank_features_dual, stable_features
+from wintrader.research.archive.sequence import SequenceModel
+from wintrader.research.archive.tuning import tune_lgbm
+from wintrader.research.common import horizon_y, prepare, save
 from wintrader.tracking import data_version, feature_set_hash, log_rows
 
 
@@ -199,7 +199,7 @@ def test_tuning_returns_valid_parameters(mcfg):
 
 
 def test_tuning_is_nested_inside_each_folds_fit_rows(data, mcfg, monkeypatch):
-    import wintrader.models.tuning as tuning
+    import wintrader.research.archive.tuning as tuning
 
     seen = []
     real = tuning.tune_lgbm

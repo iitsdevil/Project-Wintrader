@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from functools import cache
+from functools import cache, partial
 from typing import Any
 
 import pandas as pd
@@ -69,7 +69,7 @@ class _ExchangeJob:
         rows: list = []
         end_ms = _ms(self.now())
         while since_ms < end_ms:
-            batch = self._call(lambda s=since_ms: page(s))
+            batch = self._call(partial(page, since_ms))
             if not batch:
                 break
             rows.extend(batch)

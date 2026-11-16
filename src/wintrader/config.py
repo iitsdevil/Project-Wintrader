@@ -262,6 +262,9 @@ class ExecutionStudyConfig(_Strict):
 class ResearchConfig(_Strict):
     execution: ExecutionStudyConfig
     orderflow_horizons: list[str]  # horizons of the with/without order-flow comparison
+    # Single-asset direction tuning is closed (docs/RESEARCH_LOG.md). The studies in
+    # research/archive refuse to run unless this is set to true on purpose.
+    allow_single_asset_direction_tuning: bool
     results_dir: Path
     horizons: list[str]
     snr_symbol: str

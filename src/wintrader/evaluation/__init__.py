@@ -13,6 +13,7 @@ from typing import Any
 
 import pandas as pd
 
+from wintrader.backtest import BacktestResult
 from wintrader.config import AppConfig
 from wintrader.evaluation import robustness as R
 from wintrader.evaluation.engine import (
@@ -63,7 +64,7 @@ def evaluate_runs(runs: list[Run], market: Market, cfg: AppConfig) -> dict[str, 
     for run in runs:
         ident = {"symbol": run.symbol, "horizon": run.horizon}
         out["forecast"].append(forecast_row(run, market.close, cfg))
-        results = {}
+        results: dict[tuple[str, float], BacktestResult] = {}
         for sizing in bt.sizings:
             for band in bt.entry_bands:
                 res = simulate(model_position(run.preds, run.h, band, sizing, cfg), market, cfg)

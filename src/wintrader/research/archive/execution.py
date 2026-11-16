@@ -43,6 +43,7 @@ from wintrader.evaluation.engine import (
 )
 from wintrader.features.inputs import FeatureInputs
 from wintrader.models.gbm import quantile_columns
+from wintrader.research.archive import closed_study
 from wintrader.research.common import load_trials, save
 
 log = logging.getLogger(__name__)
@@ -184,6 +185,7 @@ def _prior_sharpes(cfg: AppConfig) -> pd.Series:
     return pd.concat(parts, ignore_index=True).dropna()
 
 
+@closed_study
 def run_study(cfg: AppConfig, symbols: list[str],
               load: Callable[[str], FeatureInputs]) -> pd.DataFrame:
     """Runs on the cached walk-forward predictions of ``wintrader backtest`` (primary

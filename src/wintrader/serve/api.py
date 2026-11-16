@@ -85,8 +85,9 @@ def create_app(cfg: AppConfig, store: Store | None = None) -> FastAPI:
         if pred is None:
             versions = registry.alias_versions(cfg, sym, horizon)
             detail: dict[str, Any] = {"error": why}
-            if versions[registry.CANDIDATE] is not None:
-                tags = registry.version_tags(cfg, sym, horizon, versions[registry.CANDIDATE])
+            candidate = versions[registry.CANDIDATE]
+            if candidate is not None:
+                tags = registry.version_tags(cfg, sym, horizon, candidate)
                 detail["gate_failures"] = json.loads(tags.get("gate_failures", "[]"))
             raise HTTPException(409 if "gates" in why else 503, detail)
         now = pd.Timestamp.now(tz="UTC")

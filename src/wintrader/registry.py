@@ -81,7 +81,9 @@ class ModelBundle:
         """Largest TreeSHAP contributions to the direction model's log-odds for the
         LAST row of ``x`` (positive pushes P(up) up). Exact for tree models."""
         row = x[self.features].iloc[[-1]]
-        contrib = self.model.direction.clf.predict(row, pred_contrib=True)[0][:-1]
+        clf = self.model.direction.clf
+        assert clf is not None, "bundle holds an unfitted model"
+        contrib = np.asarray(clf.predict(row, pred_contrib=True))[0][:-1]
         order = np.argsort(-np.abs(contrib))[:top]
         return [{"feature": self.features[i], "contribution": float(contrib[i]),
                  "value": float(row.iloc[0, i])} for i in order]

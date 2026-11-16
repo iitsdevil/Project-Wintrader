@@ -12,9 +12,9 @@ import pandas as pd
 
 from wintrader.config import AppConfig, load_config
 from wintrader.features.inputs import FeatureInputs, load_feature_inputs
-from wintrader.holdout import development_inputs, holdout_access
+from wintrader.holdout import development_inputs
 from wintrader.ingest import JobResult, build_jobs, run_jobs
-from wintrader.pipeline import evaluate_symbol, latest_forecast
+from wintrader.pipeline import evaluate_symbol
 from wintrader.quality import log_report, quality_report
 from wintrader.store import ParquetStore
 
@@ -114,18 +114,6 @@ def cmd_backtest(cfg: AppConfig, args: argparse.Namespace) -> None:
     failing = primary[~primary["beats_all_baselines"]]
     print(f"\n{len(failing)} of {len(primary)} primary configurations FAIL to beat the "
           f"baselines after costs.\nreport: {cfg.backtest.report}")
-
-
-def cmd_forecast(cfg: AppConfig, args: argparse.Namespace) -> None:
-    # A live forecast must train on the newest data. It reports no performance, so it
-    # cannot be used to select anything, but the access is still written to the log.
-    store = ParquetStore(cfg.data.data_dir)
-    with holdout_access(cfg, "live forecast (no evaluation)"):
-        out = {
-            symbol: latest_forecast(load_feature_inputs(store, cfg, symbol), cfg)
-            for symbol in _symbols(cfg, args)
-        }
-    print(json.dumps(out, indent=2))
 
 
 def cmd_retrain(cfg: AppConfig, args: argparse.Namespace) -> None:
@@ -245,7 +233,7 @@ COMMANDS = {
     "status": cmd_status, "heartbeat": cmd_heartbeat, "backup": cmd_backup,
     "restore": cmd_restore,
     "ingest": cmd_ingest, "quality": cmd_quality, "evaluate": cmd_evaluate,
-    "research": cmd_research, "backtest": cmd_backtest, "forecast": cmd_forecast,
+    "research": cmd_research, "backtest": cmd_backtest,
     "retrain": cmd_retrain, "cycle": cmd_cycle, "monitor": cmd_monitor, "models": cmd_models,
     "schedule": cmd_schedule, "serve": cmd_serve, "dashboard": cmd_dashboard,
 }

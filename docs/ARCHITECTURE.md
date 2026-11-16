@@ -31,9 +31,9 @@ src/wintrader/
   regime.py                 volatility / trend regime (rolling percentile, no fitting)
   targets.py                forward return, dead-zone direction, triple barrier, forward vol
   cv.py                     purged, embargoed walk-forward splits
-  models/                   LightGBM: calibrated P(up), conformal quantiles, volatility
+  models/gbm.py             LightGBM: calibrated P(up), conformal quantiles, volatility
   backtest.py               fees, slippage, funding, latency, trades, strategy statistics
-  pipeline.py               walk-forward evaluation, live forecast
+  pipeline.py               walk-forward predictions and the leakage-canary evaluation
   evaluation/               EVALUATE (see "Evaluation and backtesting engine" below)
     engine.py                 walk-forward runs, sizing, baselines, forecast + strategy rows
     robustness.py             per year / regime, Monte Carlo, sensitivity, Deflated Sharpe
@@ -49,14 +49,17 @@ src/wintrader/
     live.py                   prediction log, outcomes, live metrics, paper trading
     alerts.py                 Discord / Telegram
     run.py                    the monitoring job, including automatic rollback
-  scheduler.py              APScheduler: cycle at bar close, monitor daily, retrain weekly
+  scheduler.py              APScheduler: cycle at bar close, monitor daily, retrain weekly,
+                            heartbeat, backup, watchdog
+  ops.py, backup.py         run status, self-checks, heartbeat; backup and restore
   dashboard/                SHOW (Streamlit, read-only)
     data.py                   frames: forecasts + price bands, cone, indicators, regime, live table
     charts.py                 Plotly figures
     app.py                    the page
-  research/                 studies on development data (see "Research studies")
-  cli.py                    ingest | quality | evaluate | research | backtest | forecast
-sql/timescale_schema.sql    schema for the TimescaleDB backend (not yet wired in)
+  research/                 open studies on development data: snr (sanity), volatility
+    archive/                  CLOSED single-asset direction studies and the models only
+                              they use; blocked by a config flag (docs/RESEARCH_LOG.md)
+  cli.py                    one command per job; the list is in COMMANDS
 tests/                      leakage, alignment, gaps, ingest, CV, backtest
 notebooks/                  exploration only; nothing here is imported by the package
 Dockerfile, docker-compose.yml, docker/   app image, MLflow image, database init
@@ -191,7 +194,11 @@ touched them.
 ## Research studies
 
 `python -m wintrader research --step <name>` runs on development data and writes
-`results/<name>.csv`:
+`results/<name>.csv`. Every step except `snr`, `volatility` and `summary` is
+single-asset direction tuning, which is **closed**: its code lives in
+`research/archive/` and refuses to run unless
+`research.allow_single_asset_direction_tuning` is set to true. What was tried and
+why it is closed is in `docs/RESEARCH_LOG.md`.
 
 | Step | What it does |
 |---|---|
@@ -213,7 +220,8 @@ each sees only rows before the test block it is applied to.
 
 ## Modelling layer
 
-One set of models is trained per horizon (`models/`):
+The served models are in `models/gbm.py`. The other three rows were only ever used by
+the closed studies and live in `research/archive/`:
 
 | Module | Model | Fitted on fit slice | Fitted on calibration slice |
 |---|---|---|---|
@@ -269,7 +277,7 @@ Choices worth knowing:
 ### Execution study (`wintrader research --step execution`)
 
 Question: the backtest shows a small edge before costs that turnover destroys, so
-does trading less rescue it? `research/execution.py` leaves models and forecasts
+does trading less rescue it? `research/archive/execution.py` leaves models and forecasts
 untouched and changes only how a forecast becomes a position: hysteresis (enter at
 one threshold, leave at a lower one), a minimum holding period, and a filter that
 opens a position only when the median return forecast covers the round-trip cost.
@@ -363,5 +371,5 @@ unchanged. Reddit/news sentiment and any paid on-chain API plug in this way.
 ## Storage backends
 
 Parquet is the working backend (one file per dataset under `data/`). `Store` is a
-four-method protocol; `sql/timescale_schema.sql` holds the equivalent TimescaleDB
-schema for when Docker/PostgreSQL is available.
+four-method protocol, so another backend can be added without touching the rest.
+In Docker, PostgreSQL holds only the MLflow model registry.

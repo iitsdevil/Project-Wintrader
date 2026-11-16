@@ -11,15 +11,9 @@ import pandas as pd
 from wintrader import metrics as M
 from wintrader.config import AppConfig
 from wintrader.features.inputs import FeatureInputs
+from wintrader.research.archive import CLOSED_STEPS, require_open
 from wintrader.research.common import TRIAL_FILES, DevData, load_trials, prepare, save
-from wintrader.research.studies import (
-    ablation_study,
-    deadzone_study,
-    orderflow_study,
-    selection_study,
-    snr_study,
-    volatility_study,
-)
+from wintrader.research.studies import snr_study, volatility_study
 from wintrader.tracking import data_version, feature_set_hash, log_rows
 
 log = logging.getLogger(__name__)
@@ -74,7 +68,7 @@ def summarize(cfg: AppConfig) -> pd.DataFrame:
 
 def _run_modeling(step: str, cfg: AppConfig, symbols: list[str],
                   data: Callable[[str], DevData]) -> pd.DataFrame:
-    from wintrader.research.modeling import STUDIES, plot_reliability
+    from wintrader.research.archive.modeling import STUDIES, plot_reliability
 
     tables: dict[str, list[dict]] = {}
     for symbol in symbols:
@@ -97,8 +91,19 @@ def run_step(step: str, cfg: AppConfig, symbols: list[str],
     if step == "summary":
         print(summarize(cfg).round(4).to_string(index=False))
         return
+    if step in CLOSED_STEPS:
+        require_open(cfg, f"research --step {step}")
+    # Imported here, not at the top: the served pipeline uses this package's helpers and
+    # must never load archived research code.
+    from wintrader.research.archive.direction import (
+        ablation_study,
+        deadzone_study,
+        orderflow_study,
+        selection_study,
+    )
+
     if step == "execution":
-        from wintrader.research.execution import run_study  # needs the evaluation engine
+        from wintrader.research.archive.execution import run_study  # needs the evaluation engine
 
         table = run_study(cfg, symbols, load)
         nested = table[table["variant"] == "nested"]
@@ -115,14 +120,14 @@ def run_step(step: str, cfg: AppConfig, symbols: list[str],
         table = snr_study(data(cfg.research.snr_symbol), cfg)
         save(table.to_dict("records"), cfg, "snr")
     elif step == "selection":
-        rows, stability = [], []
+        rows, stability = list[dict](), list[dict]()
         for s in symbols:
             r, st = selection_study(data(s), cfg)
             rows, stability = rows + r, stability + st
         table = save(rows, cfg, "selection")
         save(stability, cfg, "selection_stability")
     elif step == "ablation":
-        rows, baselines = [], []
+        rows, baselines = list[dict](), list[dict]()
         for s in symbols:
             r, b = ablation_study(data(s), cfg)
             rows, baselines = rows + r, baselines + b

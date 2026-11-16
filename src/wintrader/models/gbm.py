@@ -74,7 +74,7 @@ class DirectionModel:
 
     def raw(self, x: pd.DataFrame) -> np.ndarray:
         assert self.clf is not None
-        return self.clf.predict_proba(x)[:, 1]
+        return np.asarray(self.clf.predict_proba(x))[:, 1]
 
     def predict(self, x: pd.DataFrame) -> np.ndarray:
         raw = self.raw(x)
@@ -116,7 +116,7 @@ class DeadZoneModel:
 
     def raw(self, x: pd.DataFrame) -> np.ndarray:
         assert self.clf is not None
-        return _expand(self.clf.predict_proba(x), self.clf.classes_)
+        return _expand(np.asarray(self.clf.predict_proba(x)), self.clf.classes_)
 
     def predict(self, x: pd.DataFrame) -> pd.DataFrame:
         """Calibrated probabilities, columns ``p_down``, ``p_neutral``, ``p_up``."""

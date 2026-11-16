@@ -241,6 +241,10 @@ research:
   trade_thresholds: [0.40, 0.45, 0.50, 0.55, 0.60]
   garch_scale: 100.0
   orderflow_horizons: [1h, 4h, 1d]
+  # CLOSED: single-asset direction tuning (789 trials, no edge; docs/RESEARCH_LOG.md).
+  # The studies in research/archive refuse to run while this is false. Setting it
+  # to true is the owner's explicit override; log the run and its trial count.
+  allow_single_asset_direction_tuning: false
   # Trade-less rules tested on the cached out-of-sample forecasts (fixed in advance;
   # every combination counts as a trial). enter=exit means no hysteresis.
   execution:

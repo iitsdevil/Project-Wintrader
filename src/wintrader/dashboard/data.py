@@ -59,7 +59,7 @@ def current_forecasts(cfg: AppConfig, store: Store, close: dict[str, pd.Series],
     now = now if now is not None else pd.Timestamp.now(tz="UTC")
     qcols = quantile_columns(cfg.targets.quantiles)
     bar = timeframe_to_timedelta(cfg.data.base_timeframe)
-    rows = []
+    rows: list[dict[str, Any]] = []
     for symbol in cfg.data.symbols:
         for horizon in cfg.production.horizons:
             role = _serving_role(cfg, symbol, horizon)

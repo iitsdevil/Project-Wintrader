@@ -22,7 +22,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.5"]
+dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10", "types-PyYAML", "types-requests"]
 # Needed by `wintrader research` (GARCH, GRU, tuning, tracking, reliability plots).
 research = ["arch>=7", "optuna>=3.6", "mlflow>=2.12", "torch>=2.2", "matplotlib>=3.8"]
 # Needed by `wintrader retrain | cycle | monitor | schedule | serve` (together with research).
@@ -43,6 +43,19 @@ wintrader = ["evaluation/assets/*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.mypy]
+python_version = "3.11"
+files = ["src/wintrader"]
+ignore_missing_imports = true   # pandas, lightgbm, ccxt, mlflow ship no usable types
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+[[tool.mypy.overrides]]
+# Closed research (frozen, kept only to reproduce documented results) and the
+# Streamlit page script are not type-checked.
+module = ["wintrader.research.archive.*", "wintrader.dashboard.app"]
+ignore_errors = true
 
 [tool.ruff]
 line-length = 102

@@ -18,9 +18,8 @@ python -m venv .venv
 .venv\Scripts\python -m wintrader ingest     # download/extend every feed, then quality report
 .venv\Scripts\python -m wintrader quality    # quality report only
 .venv\Scripts\python -m wintrader evaluate   # walk-forward, out-of-sample, after costs
-.venv\Scripts\python -m wintrader research --step models     # see docs/ARCHITECTURE.md for all steps
+.venv\Scripts\python -m wintrader research --step volatility # most steps are closed: docs/RESEARCH_LOG.md
 .venv\Scripts\python -m wintrader backtest   # full evaluation + HTML report (add --reuse to skip training)
-.venv\Scripts\python -m wintrader forecast   # forecast from the latest closed bar
 .venv\Scripts\python -m pytest               # includes leakage and alignment tests
 ```
 
@@ -264,7 +263,7 @@ this project's data). Not yet tested: the two PostgreSQL scripts, which need Doc
 | Rule | Enforced in | Tested by |
 |---|---|---|
 | The last 9 months are a locked final test set | `holdout.py` (guard + audit log) | `tests/test_holdout.py` |
-| Feature selection and trade thresholds are fitted inside each fold | `features/selection.py`, `research/studies.py` | `test_selection_only_ever_sees_the_folds_fit_rows` |
+| Feature selection and trade thresholds are fitted inside each fold | `research/archive/selection.py`, `research/archive/direction.py` | `test_selection_only_ever_sees_the_folds_fit_rows` |
 | Datasets are joined on when a value became available, not its event time | `store/pit.py` | `tests/test_store.py` |
 | Unfinished bars / provisional daily values are never stored | `ingest/runner.py` | `tests/test_ingest.py` |
 | Provider revisions cannot rewrite history | `store/parquet.py` (first write wins) | `test_history_is_immutable...` |

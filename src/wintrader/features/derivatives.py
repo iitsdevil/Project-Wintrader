@@ -36,13 +36,13 @@ def derivatives(inputs: FeatureInputs, cfg: FeatureConfig, fs: FeatureSet) -> No
     if funding is not None and len(funding):
         s = funding["funding_rate"]
         native, lookbacks = pd.DataFrame({"funding_rate": s}), {"funding_rate": 1}
-        for w in d.funding_z_windows:
-            roll = s.rolling(td(w), min_periods=5)  # time-based: robust to 4h/8h schedules
-            native[f"funding_z_{w}"] = (s - roll.mean()) / roll.std()
-            lookbacks[f"funding_z_{w}"] = int(td(w) / pd.Timedelta(hours=1))
-        w = d.funding_sum_window
-        native[f"funding_sum_{w}"] = s.rolling(td(w)).sum()
-        lookbacks[f"funding_sum_{w}"] = int(td(w) / pd.Timedelta(hours=1))
+        for span in d.funding_z_windows:  # durations such as "7d"
+            roll = s.rolling(td(span), min_periods=5)  # time-based: robust to 4h/8h schedules
+            native[f"funding_z_{span}"] = (s - roll.mean()) / roll.std()
+            lookbacks[f"funding_z_{span}"] = int(td(span) / pd.Timedelta(hours=1))
+        span = d.funding_sum_window
+        native[f"funding_sum_{span}"] = s.rolling(td(span)).sum()
+        lookbacks[f"funding_sum_{span}"] = int(td(span) / pd.Timedelta(hours=1))
         fs.timeframe = "1h"  # lookbacks above are in hours
         _join(fs, inputs, native, funding["available_time"], max_age, lookbacks)
 

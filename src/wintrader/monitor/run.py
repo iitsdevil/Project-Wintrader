@@ -97,7 +97,7 @@ def _model_report(cfg: AppConfig, store: Store, symbol: str, horizon: str, x: pd
               or registry.load(cfg, symbol, horizon, registry.CANDIDATE))
     if bundle is None:
         return None
-    role, h = bundle.alias, bundle.h
+    role, h = bundle.alias or registry.CANDIDATE, bundle.h
     drift = feature_drift(bundle.reference, x[bundle.features].tail(m.window_bars),
                           m.psi_alert, m.ks_alert, m.psi_baseline_factor,
                           m.max_out_of_range)
