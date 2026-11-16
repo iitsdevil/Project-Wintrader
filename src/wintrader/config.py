@@ -107,6 +107,23 @@ class DerivativesFeatureConfig(_Strict):
     max_age: str
 
 
+class OrderFlowFeatureConfig(_Strict):
+    """Taker (aggressor) buy/sell volume per bar, spot and perpetual."""
+
+    exchange: str  # spot venue
+    perp_exchange: str
+    windows: list[int]  # bars: volume-weighted buy/sell imbalance over each
+    z_window: int = Field(gt=1)
+    gap_window: int = Field(gt=0)  # spot-minus-perp imbalance over this many bars
+    max_age: str
+
+    @model_validator(mode="after")
+    def _gap_is_a_window(self) -> OrderFlowFeatureConfig:
+        if self.gap_window not in self.windows:
+            raise ValueError("features.orderflow.gap_window must be one of its windows")
+        return self
+
+
 class ExternalSeriesConfig(_Strict):
     name: str  # also the value column in the stored dataset
     source: str
@@ -145,6 +162,7 @@ class FeatureConfig(_Strict):
     fracdiff: FracDiffConfig
     multi_timeframe: MultiTimeframeConfig
     derivatives: DerivativesFeatureConfig
+    orderflow: OrderFlowFeatureConfig
     external: ExternalConfig
     cross_asset: CrossAssetConfig
 
@@ -243,6 +261,7 @@ class ExecutionStudyConfig(_Strict):
 
 class ResearchConfig(_Strict):
     execution: ExecutionStudyConfig
+    orderflow_horizons: list[str]  # horizons of the with/without order-flow comparison
     results_dir: Path
     horizons: list[str]
     snr_symbol: str
@@ -473,6 +492,14 @@ class DerivativesIngestConfig(_Strict):
     stale_after: str
 
 
+class TakerFlowIngestConfig(_Strict):
+    enabled: bool
+    timeframe: str
+    # exchange id -> ccxt name of its raw kline endpoint (ccxt's unified OHLCV call
+    # drops the taker-buy columns)
+    endpoints: dict[str, str]
+
+
 class OnchainIngestConfig(_Strict):
     blockchain_info_charts: dict[str, str]  # our series name -> provider chart id
     blockchain_info_lag: str
@@ -503,6 +530,7 @@ class IngestConfig(_Strict):
     http: HttpConfig
     ohlcv: OhlcvIngestConfig
     derivatives: DerivativesIngestConfig
+    taker_flow: TakerFlowIngestConfig
     onchain: OnchainIngestConfig
     sentiment: SentimentIngestConfig
     macro: MacroIngestConfig

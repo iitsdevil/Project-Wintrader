@@ -104,6 +104,46 @@ class OhlcvJob(_ExchangeJob):
 
 
 @dataclass
+class TakerFlowJob(_ExchangeJob):
+    """Buyer- and seller-initiated volume per bar, from the exchange's raw klines.
+
+    A raw Binance kline is [open time, open, high, low, close, volume, close time,
+    quote volume, trades, taker buy base volume, taker buy quote volume, unused]. The
+    full history is served, like price bars. Event = bar open, available = bar close."""
+
+    timeframe: str = "1h"
+    endpoint: str = "publicGetKlines"  # ccxt name of the raw kline call
+    limit: int = 1000
+    group: str = "orderflow"
+    COLUMNS = {"volume": 5, "quote_volume": 7, "trades": 8, "taker_buy_base": 9,
+               "taker_buy_quote": 10}
+
+    def __post_init__(self) -> None:
+        self.frequency: pd.Timedelta | None = timeframe_to_timedelta(self.timeframe)
+        self.dataset = dataset_id("series", self.exchange_id, "taker_flow", self.entity)
+
+    def _page(self, market_id: str, since_ms: int) -> list:
+        raw = getattr(self._ex(), self.endpoint)({
+            "symbol": market_id, "interval": self.timeframe, "startTime": since_ms,
+            "limit": self.limit})
+        return [[int(r[0]), *r[1:]] for r in raw]
+
+    def fetch(self, since: pd.Timestamp | None) -> pd.DataFrame:
+        tf = self.frequency
+        assert tf is not None
+        self._call(lambda: self._ex().load_markets() or [])
+        market_id = self._ex().market(self.symbol)["id"]
+        first = self.start if since is None else since + tf
+        rows = self._paginate(lambda s: self._page(market_id, s), _ms(first),
+                              int(tf.total_seconds() * 1000))
+        frame = pd.DataFrame(
+            {name: [float(r[i]) for r in rows] for name, i in self.COLUMNS.items()},
+            index=_to_index(pd.Series([r[0] for r in rows], dtype="int64")),
+        )
+        return stamp(frame, frame.index + tf, self.exchange_id)
+
+
+@dataclass
 class FundingRateJob(_ExchangeJob):
     interval: str = "8h"
     limit: int = 1000

@@ -24,12 +24,16 @@ python -m venv .venv
 .venv\Scripts\python -m pytest               # includes leakage and alignment tests
 ```
 
-`--only ohlcv derivatives onchain sentiment macro` limits `ingest`/`quality` to some feed
+`--only ohlcv derivatives orderflow onchain sentiment macro` limits `ingest`/`quality` to some feed
 groups; `--symbols BTC/USDT` limits the assets. All parameters are in `configs/default.yaml`.
 
 Open interest and long/short ratio are only served by Binance for the last 30 days, so
 their history builds up from the first run: run `ingest` at least every few weeks
 (ideally on a schedule) or those series will have holes.
+
+The `orderflow` feed (taker buy/sell volume per bar, spot and perpetual) is ingested
+but its feature group is switched off: on development data it did not improve the
+forecasts (see `docs/ARCHITECTURE.md`). Add `orderflow` to `features.groups` to use it.
 
 ## Production
 

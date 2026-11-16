@@ -15,6 +15,7 @@ from wintrader.research.common import TRIAL_FILES, DevData, load_trials, prepare
 from wintrader.research.studies import (
     ablation_study,
     deadzone_study,
+    orderflow_study,
     selection_study,
     snr_study,
     volatility_study,
@@ -24,7 +25,7 @@ from wintrader.tracking import data_version, feature_set_hash, log_rows
 log = logging.getLogger(__name__)
 __all__ = ["TRIAL_FILES", "run_step", "summarize"]
 STEPS = ("snr", "selection", "ablation", "deadzone", "volatility", "models", "sequence",
-         "regime", "tuning", "stable", "execution", "summary")
+         "regime", "tuning", "stable", "execution", "orderflow", "summary")
 
 
 def summarize(cfg: AppConfig) -> pd.DataFrame:
@@ -129,6 +130,12 @@ def run_step(step: str, cfg: AppConfig, symbols: list[str],
         save(baselines, cfg, "baselines")
     elif step == "deadzone":
         table = save([r for s in symbols for r in deadzone_study(data(s), cfg)], cfg, "deadzone")
+    elif step == "orderflow":
+        # the study needs the group built even while it is off in the default config
+        groups = list(dict.fromkeys([*cfg.features.groups, "orderflow"]))
+        on = cfg.model_copy(update={"features": cfg.features.model_copy(update={"groups": groups})})
+        table = save([r for s in symbols for r in orderflow_study(prepare(load(s), on, s), on)],
+                     cfg, "orderflow")
     elif step == "volatility":
         table = save([r for s in symbols for r in volatility_study(data(s), cfg)], cfg,
                      "volatility")

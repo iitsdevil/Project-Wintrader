@@ -157,3 +157,51 @@ def test_triple_barrier_matches_a_brute_force_walk(ohlcv):
     assert tb.iloc[-h:].isna().all().all()
     assert (tb["bars"].dropna() <= h).all()  # never looks beyond the horizon => purge holds
     assert set(tb["label"].dropna().unique()) == {-1.0, 0.0, 1.0}
+
+
+# ------------------------------------------------------------------------- order flow
+
+
+def test_taker_imbalance_is_volume_weighted_and_bounded():
+    from wintrader.features.orderflow import flow_features, imbalance
+
+    buy = pd.Series([6.0, 0.0, 10.0, 0.0])
+    vol = pd.Series([10.0, 10.0, 10.0, 0.0])
+    one = imbalance(buy, vol, 1)
+    assert one.iloc[:3].tolist() == pytest.approx([0.2, -1.0, 1.0]) and np.isnan(one.iloc[3])
+    # two bars: (6 + 0) bought of 20 traded -> -0.4, not the mean of 0.2 and -1.0
+    assert imbalance(buy, vol, 2).iloc[1] == pytest.approx(-0.4)
+    flow = pd.DataFrame({"taker_buy_base": buy, "volume": vol, "quote_volume": vol * 100,
+                         "trades": [5.0, 5.0, 0.0, 0.0]})
+    native, lookbacks = flow_features(flow, [2], 3, "perp_")
+    assert set(native) == set(lookbacks) == {
+        "perp_flow_imb_1", "perp_flow_imb_2", "perp_flow_imb_z_3",
+        "perp_flow_trade_size_z_3", "perp_flow_trades_z_3"}
+    assert lookbacks["perp_flow_imb_2"] == 2 and native.abs().max().max() <= 3  # no inf
+
+
+def test_order_flow_group_covers_spot_perp_and_their_gap(full, inputs, cfg):
+    x, registry = full
+    names = registry.names(group="orderflow")
+    assert len(names) == 15 and "flow_spot_perp_gap_24" in names
+    assert {registry[n].source for n in names} == {"orderflow"}
+    assert x["flow_imb_1"].between(-1, 1).all()
+    # the newest bar's flow is the row stamped with that bar, nothing later
+    flow = inputs.series["taker_flow"]
+    expected = 2 * flow["taker_buy_base"] / flow["volume"] - 1
+    pd.testing.assert_series_equal(x["flow_imb_1"], expected.reindex(x.index),
+                                   check_names=False, check_freq=False)
+
+
+def test_a_switched_off_group_does_not_invalidate_cached_predictions(inputs, cfg):
+    from wintrader.evaluation.engine import run_fingerprint
+
+    def with_flow(c, **changes):
+        flow = c.features.orderflow.model_copy(update=changes)
+        return c.model_copy(update={"features": c.features.model_copy(update={"orderflow": flow})})
+
+    off = cfg.model_copy(update={"features": cfg.features.model_copy(update={
+        "groups": [g for g in cfg.features.groups if g != "orderflow"]})})
+    assert run_fingerprint(inputs, with_flow(off, z_window=99)) == run_fingerprint(inputs, off)
+    assert run_fingerprint(inputs, with_flow(cfg, z_window=99)) != run_fingerprint(inputs, cfg)
+    assert run_fingerprint(inputs, cfg) != run_fingerprint(inputs, off)

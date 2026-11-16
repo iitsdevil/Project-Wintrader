@@ -290,6 +290,26 @@ It runs on the cached walk-forward predictions, so nothing is retrained.
 - Cost-aware (dead-zone) labels were already tested in the `deadzone` study with
   thresholds validated on earlier folds: none of its 18 variants beat the baselines.
 
+### Order-flow study (`wintrader research --step orderflow`)
+
+Question: does knowing who was the aggressor add forecasting skill? The `taker_flow`
+feed (`ingest/exchange.py`, free, keyless, full history) stores per 1h bar how much
+volume was bought by takers, on spot and on the perpetual. The `orderflow` feature
+group (`features/orderflow.py`, 15 features) turns that into buy/sell imbalance over
+1, 6, 24 and 168 bars, its z-score, trade-size and trade-count z-scores, and the gap
+between spot and perpetual imbalance. It is attached by a point-in-time join on the
+bar close and is covered by the truncation and future-shock leakage tests.
+
+- Rule fixed before the first run: switch the group on by default only if it lowers
+  the Brier score in at least 8 of the 9 asset/horizon cells (BTC, SOL, JUP at 1h,
+  4h, 1d), same folds with and without.
+- Result (development data, 2026-11-16, `results/orderflow.csv`): Brier is lower in
+  **3 of 9** cells and every difference is inside the noise (largest per-fold
+  t-statistic 1.5, and that one is in the wrong direction). BTC 1h accuracy moves from
+  53.25% to 53.46%, less than one standard error. **The group stays off**
+  (`features.groups` does not list it); the feed keeps running so the data is there.
+- The 9 runs with order flow are counted as trials (789 in total).
+
 ## Production loop
 
 ```

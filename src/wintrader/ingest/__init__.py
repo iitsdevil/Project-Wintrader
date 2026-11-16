@@ -10,7 +10,13 @@ from wintrader.config import AppConfig
 from wintrader.data.ohlcv import timeframe_to_timedelta
 from wintrader.ingest.base import HttpClient, Job
 from wintrader.ingest.daily import BlockchainChartJob, FearGreedJob, MacroJob, StablecoinSupplyJob
-from wintrader.ingest.exchange import FundingRateJob, LongShortRatioJob, OhlcvJob, OpenInterestJob
+from wintrader.ingest.exchange import (
+    FundingRateJob,
+    LongShortRatioJob,
+    OhlcvJob,
+    OpenInterestJob,
+    TakerFlowJob,
+)
 from wintrader.ingest.runner import JobResult, run_job, run_jobs
 
 log = logging.getLogger(__name__)
@@ -57,6 +63,18 @@ def build_jobs(cfg: AppConfig, symbols: list[str] | None = None) -> list[Job]:
                                        interval=d.funding_interval))
             jobs.append(OpenInterestJob(*common, stale_after=td(d.stale_after), period=d.period))
             jobs.append(LongShortRatioJob(*common, stale_after=td(d.stale_after), period=d.period))
+
+    tk = ing.taker_flow
+    if tk.enabled:
+        stale = timeframe_to_timedelta(tk.timeframe) * ing.ohlcv.stale_after_bars
+        for symbol in wanted:
+            for exchange_id, endpoint in tk.endpoints.items():
+                on_perp = exchange_id == d.exchange
+                if on_perp and not d.enabled:
+                    continue
+                market = d.symbol_template.format(symbol=symbol) if on_perp else symbol
+                jobs.append(TakerFlowJob(exchange_id, market, symbol, start, http, stale,
+                                         timeframe=tk.timeframe, endpoint=endpoint))
 
     o = ing.onchain
     for name, chart in o.blockchain_info_charts.items():

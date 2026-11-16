@@ -14,7 +14,7 @@ from wintrader.ingest.daily import (
     parse_fear_greed,
     parse_stablecoin_supply,
 )
-from wintrader.ingest.exchange import FundingRateJob, OhlcvJob, OpenInterestJob
+from wintrader.ingest.exchange import FundingRateJob, OhlcvJob, OpenInterestJob, TakerFlowJob
 from wintrader.ingest.runner import run_job, run_jobs
 from wintrader.store import ParquetStore, stamp
 
@@ -105,6 +105,19 @@ class FakeExchange:
             raise ConnectionError("temporary network failure")
         return [[t, 1.0, 2.0, 0.5, 1.5, 10.0] for t in self._stamps(since, limit)]
 
+    def load_markets(self):
+        return {}
+
+    def market(self, symbol):
+        return {"id": symbol.replace("/", "")}
+
+    def publicGetKlines(self, params):  # noqa: N802 - ccxt's name for the raw endpoint
+        assert params["symbol"] == "BTCUSDT" and params["interval"] == "1h"
+        self.since_seen.append(params["startTime"])
+        # raw klines arrive as strings: 10 traded, 6 of it bought by takers
+        return [[t, "1.0", "2.0", "0.5", "1.5", "10.0", t + H_MS - 1, "15.0", 40, "6.0", "9.0",
+                 "0"] for t in self._stamps(params["startTime"], params["limit"])]
+
     def fetch_funding_rate_history(self, symbol, since, limit):
         # settlement stamps carry a few ms of jitter, like the real exchange
         return [{"timestamp": t + 3, "fundingRate": 1e-4}
@@ -169,6 +182,25 @@ def test_funding_and_open_interest_availability(fast_cfg, tmp_path):
     assert (oi["available_time"] - oi.index == pd.Timedelta(hours=1)).all()
     # the exchange only serves ~30 days: the first request must stay inside that window
     assert ex.since_seen[0] >= ms(now - pd.Timedelta(days=30))
+
+
+def test_taker_flow_is_stored_at_bar_close_and_never_for_the_forming_bar(fast_cfg, tmp_path):
+    now = T0 + pd.Timedelta(hours=30, minutes=20)  # the 30:00 bar is still forming
+    ex = FakeExchange(now)
+    job = _job(TakerFlowJob, fast_cfg, ex, now, timeframe="1h", limit=7)
+    store = ParquetStore(tmp_path)
+    res = run_job(job, store, now)
+    flow = store.read(job.dataset)
+    assert job.dataset == "series/fake/BTC-USDT/taker_flow"
+    assert res.added == 30 and res.not_yet_available == 1
+    assert flow.index[-1] == T0 + pd.Timedelta(hours=29)
+    assert (flow["available_time"] - flow.index == pd.Timedelta(hours=1)).all()
+    assert flow.iloc[0][["volume", "quote_volume", "trades", "taker_buy_base",
+                         "taker_buy_quote"]].tolist() == [10.0, 15.0, 40.0, 6.0, 9.0]
+    later = now + pd.Timedelta(hours=3)
+    ex2 = FakeExchange(later)
+    assert run_job(_job(TakerFlowJob, fast_cfg, ex2, later, timeframe="1h"), store, later).added == 3
+    assert ex2.since_seen[0] == ms(T0 + pd.Timedelta(hours=30))  # resumed, no re-download
 
 
 def test_one_failing_feed_does_not_stop_the_others(fast_cfg, tmp_path):
@@ -244,9 +276,16 @@ def test_macro_session_date_is_kept_across_timezones():
 
 def test_default_config_builds_every_feed_group(cfg):
     jobs = build_jobs(cfg)
-    assert {j.group for j in jobs} == {"ohlcv", "derivatives", "onchain", "sentiment", "macro"}
+    assert {j.group for j in jobs} == {"ohlcv", "derivatives", "orderflow", "onchain",
+                                       "sentiment", "macro"}
     names = [j.dataset for j in jobs]
     assert len(names) == len(set(names))
     assert "ohlcv/binance/BTC-USDT/15m" in names and "ohlcv/binance/JUP-USDT/1w" in names
     assert "series/binanceusdm/SOL-USDT/funding_rate" in names
     assert "series/yfinance/GLOBAL/us10y" in names
+    assert "series/binance/BTC-USDT/taker_flow" in names
+    flow = {j.dataset: j for j in jobs if j.group == "orderflow"}
+    assert len(flow) == 6  # spot and perpetual for each of the three assets
+    perp = flow["series/binanceusdm/JUP-USDT/taker_flow"]
+    assert (perp.symbol, perp.endpoint) == ("JUP/USDT:USDT", "fapiPublicGetKlines")
+    assert flow["series/binance/JUP-USDT/taker_flow"].endpoint == "publicGetKlines"

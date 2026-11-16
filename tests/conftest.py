@@ -63,6 +63,13 @@ def make_inputs(n: int = 4500, seed: int = 0) -> FeatureInputs:
         "hash_rate": _stored(days, {"hash_rate": walk(len(days), 0.03, 8e8)},
                              pd.Timedelta(hours=60)),
     }
+    for key, bars in (("taker_flow", ohlcv), ("perp_taker_flow", perp)):
+        volume = bars["volume"].to_numpy()
+        series[key] = _stored(ohlcv.index, {
+            "volume": volume, "quote_volume": volume * bars["close"].to_numpy(),
+            "trades": np.round(rng.lognormal(7, 0.5, n)) + 1,
+            "taker_buy_base": volume * rng.uniform(0.3, 0.7, n),
+            "taker_buy_quote": volume * bars["close"].to_numpy() * 0.5}, H)
     for name in ("sp500", "nasdaq", "dxy", "gold", "us10y", "vix"):
         series[name] = _stored(sessions, {name: walk(len(sessions), 0.01, 100.0)}, D)
     return FeatureInputs(
@@ -75,10 +82,12 @@ def make_inputs(n: int = 4500, seed: int = 0) -> FeatureInputs:
 @pytest.fixture(scope="session")
 def cfg() -> AppConfig:
     base = load_config(ROOT / "configs" / "default.yaml")
-    # Exercise the open-interest code path in tests even though it is off by default.
+    # Exercise the open-interest and order-flow code paths in tests even where they
+    # are off by default, so the leakage tests cover them.
     deriv = base.features.derivatives.model_copy(update={"use_open_interest": True})
+    groups = list(dict.fromkeys([*base.features.groups, "orderflow"]))
     return base.model_copy(update={
-        "features": base.features.model_copy(update={"derivatives": deriv}),
+        "features": base.features.model_copy(update={"derivatives": deriv, "groups": groups}),
         # tests never write to the real experiment store
         "tracking": base.tracking.model_copy(update={"enabled": False}),
     })

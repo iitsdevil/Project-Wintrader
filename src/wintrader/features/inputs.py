@@ -69,6 +69,8 @@ def load_feature_inputs(store: Store, cfg: AppConfig, symbol: str) -> FeatureInp
     series: dict[str, pd.DataFrame] = {}
     for name in ("funding_rate", "open_interest", "long_short_ratio"):
         series[name] = stored(f.derivatives.exchange, name, symbol)
+    series["taker_flow"] = stored(f.orderflow.exchange, "taker_flow", symbol)
+    series["perp_taker_flow"] = stored(f.orderflow.perp_exchange, "taker_flow", symbol)
     for spec in f.external.series:
         series[spec.name] = stored(spec.source, spec.name, spec.entity)
     for name in f.cross_asset.macro:

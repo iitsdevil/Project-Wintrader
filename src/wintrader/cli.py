@@ -219,11 +219,12 @@ def main() -> None:
                         help="serve: also run the scheduled jobs in this process")
     parser.add_argument("--symbols", nargs="*", help="override data.symbols")
     parser.add_argument("--only", nargs="*", help="ingest/quality: limit to feed groups",
-                        choices=["ohlcv", "derivatives", "onchain", "sentiment", "macro"])
+                        choices=["ohlcv", "derivatives", "orderflow", "onchain", "sentiment",
+                                 "macro"])
     parser.add_argument("--step", help="research: which study to run",
                         choices=["snr", "selection", "ablation", "deadzone", "volatility",
                                  "models", "sequence", "regime", "tuning", "stable",
-                                 "execution", "summary"])
+                                 "execution", "orderflow", "summary"])
     parser.add_argument("--reuse", action="store_true",
                         help="backtest: reuse cached predictions instead of retraining")
     args = parser.parse_args()

@@ -30,6 +30,10 @@ ingest:
     perp_ohlcv_timeframes: [1h]        # perpetual prices, for the spot/perp basis
     period: 1h               # open interest and long/short ratio sampling
     stale_after: 12h
+  taker_flow:                # buyer- vs seller-initiated volume per bar (full history)
+    enabled: true
+    timeframe: 1h
+    endpoints: {binance: publicGetKlines, binanceusdm: fapiPublicGetKlines}
   onchain:
     blockchain_info_charts:  # BTC only
       active_addresses: n-unique-addresses
@@ -126,6 +130,15 @@ features:
     use_open_interest: false   # Binance serves only 30 days of history; enable once enough
     oi_windows: [24]           # has accumulated locally
     max_age: 1d
+  # Order flow is NOT in `groups` above: the ablation (research --step orderflow) did
+  # not justify it yet. Add "orderflow" to `groups` to switch it on.
+  orderflow:
+    exchange: binance
+    perp_exchange: binanceusdm
+    windows: [6, 24, 168]
+    z_window: 168
+    gap_window: 24
+    max_age: 3h
   external:
     max_age: 5d                # a value older than this is treated as missing
     series:
@@ -227,6 +240,7 @@ research:
   dead_zone_k: [0.25, 0.5, 1.0]
   trade_thresholds: [0.40, 0.45, 0.50, 0.55, 0.60]
   garch_scale: 100.0
+  orderflow_horizons: [1h, 4h, 1d]
   # Trade-less rules tested on the cached out-of-sample forecasts (fixed in advance;
   # every combination counts as a trial). enter=exit means no hysteresis.
   execution:

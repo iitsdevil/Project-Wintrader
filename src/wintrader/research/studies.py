@@ -226,6 +226,46 @@ def deadzone_study(data: DevData, cfg: AppConfig) -> list[dict]:
     return rows
 
 
+# --- order flow: does taker buy/sell volume add forecasting skill? -----------------------
+def _fold_brier(preds: pd.DataFrame) -> pd.Series:
+    ev = preds.dropna(subset=["y_ret"])
+    return ev.groupby("fold").apply(
+        lambda g: M.brier(g["y_up"].to_numpy(), g["p_up"].to_numpy()))
+
+
+def orderflow_study(data: DevData, cfg: AppConfig) -> list[dict]:
+    """The direction model with every feature, with and without the order-flow group,
+    on identical folds. ``data`` must be built with the group switched on.
+
+    Decision rule, fixed before the first run: the group is switched on by default only
+    if it lowers the Brier score in at least 8 of the 9 asset/horizon cells. The row
+    without order flow repeats a model already counted (``kind=reference``)."""
+    flow = data.registry.names(group="orderflow")
+    if not flow:
+        raise ValueError("no order-flow features: ingest taker_flow and enable the group")
+    rest = [c for c in data.x.columns if c not in flow]
+    rows = []
+    for horizon in cfg.research.orderflow_horizons:
+        h = cfg.targets.horizons[horizon]
+        y = horizon_y(data, horizon)
+        without = walk_forward_direction(data.x[rest], y, h, cfg)
+        with_flow = walk_forward_direction(data.x, y, h, cfg)
+        delta = (_fold_brier(with_flow) - _fold_brier(without)).dropna()
+        se = float(delta.std() / np.sqrt(len(delta))) if len(delta) > 1 else float("nan")
+        paired = {"brier_delta_fold_mean": float(delta.mean()),
+                  "brier_delta_fold_t": float(delta.mean() / se) if se and se > 0 else 0.0,
+                  "folds_improved": float((delta < 0).mean())}
+        rows.append(direction_row("orderflow", "all", data.symbol, horizon, h, without,
+                                  data.close, cfg, {"kind": "reference", "n_features": len(rest)}))
+        rows.append(direction_row("orderflow", "all+orderflow", data.symbol, horizon, h, with_flow,
+                                  data.close, cfg,
+                                  {"kind": "model", "n_features": len(data.x.columns), **paired}))
+        log.info("%s %s brier %.5f -> %.5f with order flow (folds improved %.2f, t=%.2f)",
+                 data.symbol, horizon, rows[-2]["brier"], rows[-1]["brier"],
+                 paired["folds_improved"], paired["brier_delta_fold_t"])
+    return rows
+
+
 # --- step 6: volatility model vs GARCH(1,1) -------------------------------------------
 def garch_params(returns: np.ndarray, scale: float) -> tuple[float, float, float]:
     """Fit a zero-mean GARCH(1,1) by maximum likelihood; (omega, alpha, beta) in the
