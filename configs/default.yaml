@@ -415,6 +415,14 @@ monitoring:
   report: reports/monitoring.json
   alerts: {cooldown_hours: 6, timeout_s: 10, state: reports/alerts_state.json}
 
+# Risk-sizing aid (GET /risk/{symbol}, dashboard tab). Not a trade signal.
+risk:
+  default_risk_pct: 1.0            # lose at most 1% of the account if the stop is hit
+  max_risk_pct: 5.0
+  default_stop_mult: 2.0           # stop two forecast volatilities away
+  default_target_vol: 0.30
+  max_leverage: 1.0                # no leverage unless you raise this
+
 # Phase 6: dashboard (`wintrader dashboard`). Read-only: it never trains or evaluates.
 dashboard:
   port: 8501

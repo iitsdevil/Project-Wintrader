@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+from wintrader import risk
 from wintrader.config import AppConfig, load_config
 from wintrader.dashboard import charts, data
 from wintrader.data.ohlcv import timeframe_to_timedelta
@@ -80,7 +81,7 @@ fc, registry_error = forecasts()
 if registry_error:
     st.error(f"Model registry not reachable — forecasts unavailable. ({registry_error})")
 tabs = st.tabs(["Forecasts", "Chart", "Indicators & regime", "Live vs backtest", "Features",
-                "Backtest report"])
+                "Backtest report", "Risk sizing"])
 
 # ------------------------------------------------------------------------- forecasts
 with tabs[0]:
@@ -276,6 +277,66 @@ with tabs[5]:
     else:
         st.caption(f"Full report: `{cfg.backtest.report}` (development data only).")
         st.iframe(page, height=1400)  # our own generated report, not external content
+
+# ------------------------------------------------------------------------ risk sizing
+with tabs[6]:
+    st.subheader("Risk sizing")
+    st.info(f"**{risk.LABEL}** It turns the volatility and range forecast into a stop "
+            "distance and a position size for a decision you have already made.")
+    c1, c2, c3 = st.columns(3)
+    r_horizon = c1.selectbox("Horizon", cfg.production.horizons, key="risk-horizon")
+    account = c2.number_input("Account size", min_value=1.0, value=10_000.0, step=500.0)
+    risk_pct = c3.number_input("Account risk %", min_value=0.1, max_value=cfg.risk.max_risk_pct,
+                               value=cfg.risk.default_risk_pct, step=0.1)
+    c4, c5 = st.columns(2)
+    stop_mult = c4.number_input("Stop distance (x forecast volatility)", min_value=0.5,
+                                max_value=10.0, value=cfg.risk.default_stop_mult, step=0.5)
+    target_vol = c5.number_input("Target volatility (annualised %)", min_value=5.0,
+                                 max_value=200.0, value=100 * cfg.risk.default_target_vol,
+                                 step=5.0) / 100
+    try:
+        rp = risk.risk_plan(cfg, store, symbol, r_horizon, account, risk_pct, stop_mult,
+                            target_vol)
+    except risk.RiskUnavailable as exc:
+        st.warning(f"Not available for {symbol} {r_horizon}: {exc}. Only models that passed "
+                   "the forecast-quality gates are used.")
+    except Exception as exc:  # noqa: BLE001 - e.g. the registry is unreachable
+        st.error(f"Risk sizing unavailable: {type(exc).__name__}: {exc}")
+    else:
+        m1, m2, m3 = st.columns(3)
+        m1.metric(f"Forecast volatility ({r_horizon})", f"{rp['forecast_vol_horizon_pct']:.2f}%",
+                  f"{rp['forecast_vol_annualised_pct']:.0f}% annualised", delta_color="off")
+        m2.metric(f"{rp['range_probability_pct']:.0f}% range, low", price(rp["range_low"]),
+                  f"{rp['range_low_pct']:+.2f}%", delta_color="off")
+        m3.metric(f"{rp['range_probability_pct']:.0f}% range, high", price(rp["range_high"]),
+                  f"{rp['range_high_pct']:+.2f}%", delta_color="off")
+        stop, rb, vt = rp["stop"], rp["risk_based"], rp["vol_target"]
+        st.markdown(
+            f"**Suggested stop distance:** {stop['distance_pct']:.2f}% "
+            f"({stop['multiple_of_forecast_vol']:g} x forecast volatility). From "
+            f"{price(rp['price'])} that is {price(stop['long_stop_price'])} for a long and "
+            f"{price(stop['short_stop_price'])} for a short.")
+        if stop["inside_forecast_range"]:
+            st.caption("This stop sits inside the forecast range: ordinary noise over the "
+                       "horizon can reach it.")
+        s1, s2 = st.columns(2)
+        with s1, st.container(border=True):
+            st.markdown(f"**Size for {rb['risk_pct']:g}% account risk**")
+            st.metric("Position", f"{rb['notional']:,.0f}", f"{rb['units']:.6g} units · "
+                      f"{rb['leverage']:.2f}x account", delta_color="off")
+            st.caption(f"Loss if the stop is hit: {rb['loss_if_stopped']:,.0f} "
+                       f"({100 * rb['loss_if_stopped'] / rb['account']:.2f}% of the account).")
+        with s2, st.container(border=True):
+            st.markdown(f"**Size for {vt['target_vol_annualised_pct']:.0f}% target volatility**")
+            st.metric("Position", f"{vt['notional']:,.0f}", f"{vt['units']:.6g} units · "
+                      f"{vt['exposure']:.2f}x account", delta_color="off")
+            st.caption("Sized so the position runs at about the target volatility, given "
+                       "the forecast.")
+        stale = " · ⚠️ stale" if rp["stale"] else ""
+        st.caption(f"Forecast as of {pd.Timestamp(rp['as_of']):%Y-%m-%d %H:%M} UTC, model "
+                   f"v{rp['model_version']}{stale}. A stop is assumed to fill at its level.")
+        for note in rp["warnings"][1:]:
+            st.caption(f"ℹ️ {note}")
 
 st.divider()
 st.caption(data.DISCLAIMER)

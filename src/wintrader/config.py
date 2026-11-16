@@ -503,6 +503,16 @@ class OpsConfig(_Strict):
     backup: BackupConfig
 
 
+class RiskConfig(_Strict):
+    """Defaults and limits of the risk-sizing aid (never a trade signal)."""
+
+    default_risk_pct: float = Field(gt=0)  # share of the account lost if the stop is hit
+    max_risk_pct: float = Field(gt=0)  # larger requests are refused
+    default_stop_mult: float = Field(gt=0)  # stop distance in forecast volatilities
+    default_target_vol: float = Field(gt=0)  # annualised, for the vol-target size
+    max_leverage: float = Field(gt=0)  # both sizes are capped at this x the account
+
+
 class DashboardConfig(_Strict):
     port: int
     timeframes: list[str]  # chart and indicator-panel timeframes (base or coarser)
@@ -601,6 +611,7 @@ class AppConfig(_Strict):
     scheduler: SchedulerConfig
     monitoring: MonitoringConfig
     ops: OpsConfig
+    risk: RiskConfig
     dashboard: DashboardConfig
 
 

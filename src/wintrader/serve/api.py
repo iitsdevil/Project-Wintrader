@@ -1,4 +1,4 @@
-"""HTTP API: /predict/{symbol}, /health, /models.
+"""HTTP API: /predict/{symbol}, /risk/{symbol}, /health, /models.
 
 Forecasts are probabilities with uncertainty, never certainties, and every response
 says which model version produced it, whether that model passed the forecast-quality
@@ -16,7 +16,7 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
-from wintrader import ops, registry
+from wintrader import ops, registry, risk
 from wintrader.config import AppConfig
 from wintrader.data.ohlcv import timeframe_to_timedelta
 from wintrader.serve import service
@@ -103,6 +103,28 @@ def create_app(cfg: AppConfig, store: Store | None = None) -> FastAPI:
                             "trading this forecast did not beat the baselines after costs")
         return {**pred, "timestamp": now.isoformat(timespec="seconds"),
                 "stale": bool(age > limit), "warnings": warnings}
+
+    @app.get("/risk/{symbol}")
+    def risk_sizing(
+        symbol: str, horizon: str = Query("4h"),
+        account: float = Query(..., gt=0, description="account size, in quote currency"),
+        risk_pct: float | None = Query(None, gt=0, description="% of account at risk"),
+        stop_mult: float | None = Query(None, gt=0, description="stop, in forecast vols"),
+        target_vol: float | None = Query(None, gt=0, description="annualised, e.g. 0.3"),
+    ) -> dict[str, Any]:
+        """Risk-sizing aid: forecast volatility and range, a stop distance and two
+        position sizes. Not a trade signal: it says nothing about direction."""
+        sym = _resolve_symbol(cfg, symbol)
+        if horizon not in cfg.production.horizons:
+            raise HTTPException(404, f"unknown horizon {horizon!r}; "
+                                     f"available: {cfg.production.horizons}")
+        try:
+            return risk.risk_plan(cfg, store, sym, horizon, account, risk_pct, stop_mult,
+                                  target_vol)
+        except risk.RiskUnavailable as exc:
+            raise HTTPException(409, {"error": str(exc)}) from exc
+        except ValueError as exc:
+            raise HTTPException(422, {"error": str(exc)}) from exc
 
     @app.get("/health")
     def health() -> dict[str, Any]:

@@ -198,7 +198,11 @@ def test_the_page_runs_and_labels_everything_as_forecasts_not_advice(deployed, m
     assert "0 of 1 primary configurations beat every baseline after costs" in text
     assert "1 data feed(s) stale or failing" in text and "40% of features drifted" in text
     assert [t.label for t in at.tabs] == ["Forecasts", "Chart", "Indicators & regime",
-                                          "Live vs backtest", "Features", "Backtest report"]
+                                          "Live vs backtest", "Features", "Backtest report",
+                                          "Risk sizing"]
+    # the risk tab sizes from the approved 1h model and is labelled as an aid, not a signal
+    assert "Suggested stop distance" in text and "account risk" in text
+    assert any("not a trade signal" in i.value for i in at.info)
     assert at.sidebar.selectbox[0].options == [SYMBOL]
 
 

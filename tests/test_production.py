@@ -458,6 +458,39 @@ def test_model_cards_are_written_from_the_registry(prod, tmp_path):
     assert f"| {SYMBOL} | {HORIZON} | {bundle.version} |" in index and "Not served" in index
 
 
+def test_risk_endpoint_sizes_from_the_served_forecast_and_is_labelled(prod, tmp_path):
+    from wintrader.store.base import dataset_id, stamp
+
+    c, store = prod["cfg"], prod["store"]
+    bars = prod["inputs"].ohlcv
+    store.upsert(dataset_id("ohlcv", c.data.exchange, "1h", SYMBOL),
+                 stamp(bars, bars.index + pd.Timedelta(hours=1), c.data.exchange))
+    service.predict_symbol(c, store, SYMBOL, only_due=False)  # make sure a forecast exists
+    client = TestClient(create_app(c, store))
+    res = client.get(f"/risk/RND-USDT?horizon={HORIZON}&account=10000&risk_pct=0.5")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    log = read_predictions(store, SYMBOL, HORIZON, registry.CHAMPION)
+    assert body["price"] == pytest.approx(float(bars["close"].loc[log.index[-1]]))
+    assert body["forecast_vol_horizon_pct"] == pytest.approx(100 * float(log["vol"].iloc[-1]))
+    assert body["range_low"] < body["price"] < body["range_high"]
+    assert body["risk_based"]["loss_if_stopped"] <= 50.0 + 1e-6
+    assert 0 < body["vol_target"]["exposure"] <= c.risk.max_leverage
+    assert "not a trade signal" in body["label"] and body["warnings"][0] == body["label"]
+    assert "p_up" not in body and body["stale"]  # no direction; the synthetic bar is from 2022
+    assert any("old" in w for w in body["warnings"])
+    assert client.get(f"/risk/RND-USDT?horizon={HORIZON}").status_code == 422  # account needed
+    too_much = client.get(f"/risk/RND-USDT?horizon={HORIZON}&account=1000&risk_pct=50")
+    assert too_much.status_code == 422 and "risk_pct" in too_much.json()["detail"]["error"]
+    assert client.get("/risk/RND-USDT?horizon=9h&account=1000").status_code == 404
+    # an asset and horizon with no approved model is refused, not sized from a rejected one
+    nothing = c.model_copy(update={"production": c.production.model_copy(
+        update={"model_name": "none-{symbol}-{horizon}"})})
+    refused = TestClient(create_app(nothing, store)).get(
+        f"/risk/RND-USDT?horizon={HORIZON}&account=1000")
+    assert refused.status_code == 409 and "no approved model" in refused.json()["detail"]["error"]
+
+
 def test_registry_location_ignores_mlflows_own_environment_variable(prod, monkeypatch):
     """MLflow sets MLFLOW_TRACKING_URI itself; it must never redirect the registry."""
     from wintrader.tracking import tracking_uri
