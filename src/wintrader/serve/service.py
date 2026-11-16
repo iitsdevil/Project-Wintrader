@@ -19,6 +19,7 @@ from wintrader.data.ohlcv import timeframe_to_timedelta
 from wintrader.features.build import build_feature_matrix
 from wintrader.features.inputs import FeatureInputs, load_feature_inputs
 from wintrader.holdout import holdout_access
+from wintrader.ledger import inputs_hash
 from wintrader.models.gbm import quantile_columns
 from wintrader.monitor.live import log_prediction, prediction_dataset, read_predictions
 from wintrader.regime import confidence_label, regime_labels
@@ -94,11 +95,13 @@ def predict_symbol(cfg: AppConfig, store: Store, symbol: str,
             if bundle is None:
                 continue
             row = bundle.predict(x.iloc[[-1]]).iloc[0]
+            used = x[bundle.features].iloc[[-1]]
             values: dict[str, Any] = {
                 **{k: float(v) for k, v in row.items()},
                 "base_p_up": bundle.base_p_up, "regime": regime,
                 "confidence": confidence_label(float(row["p_up"]), cfg.regime),
                 "model_version": int(bundle.version or 0), "approved": bundle.approved,
+                "inputs_hash": inputs_hash(used),
                 "top_features": json.dumps(
                     bundle.contributions(x, cfg.production.top_features)),
             }

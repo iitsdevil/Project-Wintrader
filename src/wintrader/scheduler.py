@@ -23,7 +23,7 @@ from typing import Any
 
 import pandas as pd
 
-from wintrader import backup, ops, training
+from wintrader import backup, ledger, ops, training
 from wintrader.config import AppConfig
 from wintrader.data.ohlcv import timeframe_to_timedelta
 from wintrader.ingest import build_jobs, run_jobs
@@ -62,7 +62,14 @@ def run_cycle(cfg: AppConfig, store: Store, ingest: bool = True) -> list[dict[st
             errors.append(f"{symbol}: {type(exc).__name__}: {str(exc)[:200]}")
     new = [p for p in out if p["logged"]]
     missed = sum(p["missed"] for p in out)
-    detail = {"new_predictions": len(new), "computed": len(out), "missed": missed}
+    outcomes = 0
+    try:
+        outcomes = ledger.record_all(cfg, store)  # forecasts whose horizon has passed
+    except Exception as exc:  # noqa: BLE001 - retried next cycle; forecasts are safe
+        log.exception("recording outcomes failed")
+        errors.append(f"outcomes: {type(exc).__name__}: {str(exc)[:200]}")
+    detail = {"new_predictions": len(new), "computed": len(out), "missed": missed,
+              "outcomes_recorded": outcomes}
     ops.record(cfg, ops.FORECAST, not errors, detail, error="; ".join(errors))
     if errors:
         alerts.send(a, "forecast", "forecast job failed", errors)

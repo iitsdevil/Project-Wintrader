@@ -121,7 +121,7 @@ def test_missed_bars_follow_each_horizons_own_grid():
 
 
 class _Bundle:
-    base_p_up, version, approved = 0.5, 1, True
+    base_p_up, version, approved, features = 0.5, 1, True, ["f"]
 
     def predict(self, x):
         return pd.DataFrame({"p_up": 0.55, "q10": -0.01, "q50": 0.0, "q90": 0.01, "vol": 0.01},
@@ -164,6 +164,8 @@ def test_downtime_is_logged_as_missed_and_never_forecast_afterwards(c, sent, mon
     assert any("9 forecast bar(s) were missed" in t for t in sent)
     status = ops.read_status(one)
     assert status[ops.CYCLE]["last_success"] and status[ops.FORECAST]["detail"]["missed"] == 0
+    assert status[ops.FORECAST]["detail"]["outcomes_recorded"] == 0  # no bars in this store
+    assert len(set(log["inputs_hash"])) == 2 and log["inputs_hash"].str.len().eq(16).all()
     s = ops.summary(one, store)
     assert s["missed_forecasts_total"] == 9 and s["scheduler_ok"]
     assert s["last_forecast"] == {"RND-USDT/1h": (x.index[599] + pd.Timedelta(hours=1)).isoformat()}
