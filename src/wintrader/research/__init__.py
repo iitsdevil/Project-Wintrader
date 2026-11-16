@@ -24,7 +24,7 @@ from wintrader.tracking import data_version, feature_set_hash, log_rows
 log = logging.getLogger(__name__)
 __all__ = ["TRIAL_FILES", "run_step", "summarize"]
 STEPS = ("snr", "selection", "ablation", "deadzone", "volatility", "models", "sequence",
-         "regime", "tuning", "stable", "summary")
+         "regime", "tuning", "stable", "execution", "summary")
 
 
 def summarize(cfg: AppConfig) -> pd.DataFrame:
@@ -95,6 +95,13 @@ def run_step(step: str, cfg: AppConfig, symbols: list[str],
     pd.set_option("display.width", 250, "display.max_columns", 40, "display.max_rows", 400)
     if step == "summary":
         print(summarize(cfg).round(4).to_string(index=False))
+        return
+    if step == "execution":
+        from wintrader.research.execution import run_study  # needs the evaluation engine
+
+        table = run_study(cfg, symbols, load)
+        nested = table[table["variant"] == "nested"]
+        print(nested.dropna(axis=1, how="all").round(4).to_string(index=False))
         return
 
     def data(symbol: str) -> DevData:

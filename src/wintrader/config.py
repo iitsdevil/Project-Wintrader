@@ -226,7 +226,23 @@ class SelectionConfig(_Strict):
     top_n: list[int]
 
 
+class ExecutionStudyConfig(_Strict):
+    """Grid of trade-less rules applied to the cached out-of-sample forecasts."""
+
+    bands: list[tuple[float, float]]  # (enter, exit) distance of P(up) from 0.5; exit <= enter
+    min_hold_bars: list[int]  # bars a position is kept before it may change
+    cost_multiples: list[float]  # trade only if |median forecast| >= this x round-trip cost
+    min_prior_folds: int = Field(ge=1)  # earlier folds needed before a rule is chosen
+
+    @model_validator(mode="after")
+    def _exit_inside_enter(self) -> ExecutionStudyConfig:
+        if any(not 0 <= exit_ <= enter for enter, exit_ in self.bands):
+            raise ValueError("research.execution.bands: need 0 <= exit <= enter")
+        return self
+
+
 class ResearchConfig(_Strict):
+    execution: ExecutionStudyConfig
     results_dir: Path
     horizons: list[str]
     snr_symbol: str

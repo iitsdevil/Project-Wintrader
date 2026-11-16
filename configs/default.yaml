@@ -227,6 +227,13 @@ research:
   dead_zone_k: [0.25, 0.5, 1.0]
   trade_thresholds: [0.40, 0.45, 0.50, 0.55, 0.60]
   garch_scale: 100.0
+  # Trade-less rules tested on the cached out-of-sample forecasts (fixed in advance;
+  # every combination counts as a trial). enter=exit means no hysteresis.
+  execution:
+    bands: [[0.02, 0.02], [0.02, 0.0], [0.05, 0.05], [0.05, 0.0]]
+    min_hold_bars: [0, 6, 24]
+    cost_multiples: [0.0, 1.0]
+    min_prior_folds: 3
 
 modeling:
   logistic_c: 0.1              # inverse L2 strength of the logistic-regression baseline

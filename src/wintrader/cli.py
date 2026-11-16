@@ -223,7 +223,7 @@ def main() -> None:
     parser.add_argument("--step", help="research: which study to run",
                         choices=["snr", "selection", "ablation", "deadzone", "volatility",
                                  "models", "sequence", "regime", "tuning", "stable",
-                                 "summary"])
+                                 "execution", "summary"])
     parser.add_argument("--reuse", action="store_true",
                         help="backtest: reuse cached predictions instead of retraining")
     args = parser.parse_args()

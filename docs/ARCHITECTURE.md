@@ -266,6 +266,30 @@ Choices worth knowing:
 - **Feature importance** in the report is split gain on each fold's training rows:
   what the model used, not evidence that a feature predicts out of sample.
 
+### Execution study (`wintrader research --step execution`)
+
+Question: the backtest shows a small edge before costs that turnover destroys, so
+does trading less rescue it? `research/execution.py` leaves models and forecasts
+untouched and changes only how a forecast becomes a position: hysteresis (enter at
+one threshold, leave at a lower one), a minimum holding period, and a filter that
+opens a position only when the median return forecast covers the round-trip cost.
+It runs on the cached walk-forward predictions, so nothing is retrained.
+
+- The grid (`research.execution`, 4 threshold pairs x 3 holds x 2 cost filters) was
+  fixed before any result. Each combination is a trial; the one that reproduces the
+  primary strategy is marked `reference` and not counted twice.
+- `nested` is the number to read: per test fold it uses the rule that earned most on
+  earlier folds, or stays flat if none earned anything. No hindsight is involved.
+- Result (development data, 2026-11-16, `results/execution.csv`): turnover falls by
+  up to ten times (BTC 1h: 4,335 to about 440 times capital a year) and the after-cost
+  Sharpe rises from -7.1 to -0.7, but **no asset or horizon has a positive nested
+  result**. Holding longer than the forecast horizon also dilutes the edge before
+  costs. One of 288 new variants beats every baseline (JUP 4h, +1.3% in total), which
+  is what chance alone produces; the highest Deflated Sharpe Ratio is 0.0001 over 780
+  trials. The trading gates stay failed.
+- Cost-aware (dead-zone) labels were already tested in the `deadzone` study with
+  thresholds validated on earlier folds: none of its 18 variants beat the baselines.
+
 ## Production loop
 
 ```
