@@ -465,3 +465,59 @@ def test_execution_study_reuses_cached_forecasts_and_counts_its_trials(report, b
             h, "enter=0.02/exit=0.02/hold=0/cost=0"]
     with pytest.raises(FileNotFoundError, match="wintrader backtest"):
         run_study(bt_cfg, ["RND/USDT"], lambda s: make_inputs(4400))
+
+
+# ------------------------------------------------------------------------ sizing study
+
+
+def test_target_size_aims_at_the_target_and_is_capped():
+    from wintrader.research.sizing import banded, target_size
+
+    idx = pd.date_range("2022-01-01", periods=4, freq="1h", tz="UTC")
+    # 24-bar vol forecasts that annualise to 80%, 40%, 20% and "unknown"
+    annual = np.array([0.8, 0.4, 0.2, np.nan])
+    vol_h = pd.Series(annual * np.sqrt(24 / 8760), index=idx)
+    size = target_size(vol_h, 24, 0.4, 1.0, 8760)
+    assert size.tolist() == pytest.approx([0.5, 1.0, 1.0, 0.0])  # capped at 1, flat when unknown
+    assert target_size(vol_h, 24, 0.4, 3.0, 8760).iloc[2] == pytest.approx(2.0)
+
+    wanted = pd.Series([0.50, 0.52, 0.54, 0.56, 0.40, 0.41], index=range(6))
+    assert banded(wanted, 0.0).equals(wanted)
+    # 10% band: 0.52 and 0.54 are within 10% of 0.50; 0.56 is not; then 0.40; 0.41 is within
+    assert banded(wanted, 0.1).tolist() == [0.50, 0.50, 0.50, 0.56, 0.40, 0.40]
+
+
+def test_sizing_study_compares_like_with_like_and_counts_its_trials(report, bt_cfg):
+    from wintrader.config import SizingStudyConfig
+    from wintrader.research.common import load_trials
+    from wintrader.research.sizing import run_study, verdicts
+
+    sizing = SizingStudyConfig(symbols=["RND/USDT"], horizons=["1h", "4h"], targets=[0.2, 0.4],
+                               rebalance_bands=[0.0, 0.1], primary_band=0.1, max_leverage=1.0)
+    c = bt_cfg.model_copy(update={"research": bt_cfg.research.model_copy(update={
+        "sizing": sizing, "results_dir": bt_cfg.research.results_dir / "sizing"})})
+    inputs = make_inputs(4500)
+    table = run_study(c, lambda s: inputs)
+    # per horizon: buy-and-hold + 2 targets x 2 bands x (model, naive, constant)
+    assert len(table) == 2 * (1 + 2 * 2 * 3)
+    model = table[table["kind"] == "model"]
+    assert len(model) == 8 and len(load_trials(c)) == 8  # only the model rows are trials
+    hold = table[table["variant"] == "buy_hold"].set_index("horizon")
+    # one entry trade, annualised over a short sample; fully invested otherwise
+    assert (hold["turnover_per_year"] < 5).all() and (hold["avg_abs_position"] > 0.99).all()
+    by = table.set_index(["horizon", "variant"])
+    for h in ("1h", "4h"):
+        # a band trades less than following the forecast exactly; less target, less exposure
+        assert by.loc[(h, "model/target=0.4/band=0.1"), "turnover_per_year"] < by.loc[
+            (h, "model/target=0.4/band=0"), "turnover_per_year"]
+        assert by.loc[(h, "model/target=0.2/band=0.1"), "avg_abs_position"] < by.loc[
+            (h, "model/target=0.4/band=0.1"), "avg_abs_position"]
+        # the constant benchmark holds the model's own average size and barely trades
+        const, mod = by.loc[(h, "constant/target=0.4/band=0.1")], by.loc[
+            (h, "model/target=0.4/band=0.1")]
+        assert const["avg_abs_position"] == pytest.approx(mod["avg_abs_position"], rel=1e-2)
+        assert const["turnover_per_year"] < mod["turnover_per_year"]
+        assert mod["realised_vol"] < hold.loc[h, "realised_vol"]
+    v = verdicts(table)
+    assert len(v) == 2 and set(v.columns) >= {"useful", "better_than_naive"}
+    assert (model["max_drawdown"] <= 0).all() and model["sharpe_naive"].notna().all()

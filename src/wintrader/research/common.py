@@ -173,7 +173,8 @@ def save(rows: list[dict[str, Any]], cfg: AppConfig, name: str) -> pd.DataFrame:
 # Result files holding traded model variants. Rows marked kind=baseline/reference are
 # not counted as trials (references repeat a model already counted elsewhere).
 TRIAL_FILES = ("ablation", "selection", "deadzone", "models_direction", "models_sequence",
-               "models_regime", "models_tuning", "models_stable", "execution", "orderflow")
+               "models_regime", "models_tuning", "models_stable", "execution", "orderflow",
+               "sizing")
 
 
 def load_trials(cfg: AppConfig) -> pd.DataFrame:

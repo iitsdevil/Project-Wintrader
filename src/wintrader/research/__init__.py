@@ -19,7 +19,7 @@ from wintrader.tracking import data_version, feature_set_hash, log_rows
 log = logging.getLogger(__name__)
 __all__ = ["TRIAL_FILES", "run_step", "summarize"]
 STEPS = ("snr", "selection", "ablation", "deadzone", "volatility", "models", "sequence",
-         "regime", "tuning", "stable", "execution", "orderflow", "summary")
+         "regime", "tuning", "stable", "execution", "orderflow", "sizing", "summary")
 
 
 def summarize(cfg: AppConfig) -> pd.DataFrame:
@@ -90,6 +90,17 @@ def run_step(step: str, cfg: AppConfig, symbols: list[str],
     pd.set_option("display.width", 250, "display.max_columns", 40, "display.max_rows", 400)
     if step == "summary":
         print(summarize(cfg).round(4).to_string(index=False))
+        return
+    if step == "sizing":
+        from wintrader.research.sizing import run_study as sizing_study
+        from wintrader.research.sizing import verdicts
+
+        table = sizing_study(cfg, load)
+        cols = ["symbol", "horizon", "variant", "sharpe", "max_drawdown", "total_return",
+                "turnover_per_year", "realised_vol", "avg_abs_position"]
+        shown = table[table["primary"].fillna(True).astype(bool)]
+        print(shown[cols].round(3).to_string(index=False))
+        print(verdicts(table).to_string(index=False))
         return
     if step in CLOSED_STEPS:
         require_open(cfg, f"research --step {step}")

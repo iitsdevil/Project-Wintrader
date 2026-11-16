@@ -241,6 +241,15 @@ research:
   trade_thresholds: [0.40, 0.45, 0.50, 0.55, 0.60]
   garch_scale: 100.0
   orderflow_horizons: [1h, 4h, 1d]
+  # Risk sizing (open research, not direction): long-only spot, size scaled by the
+  # volatility forecast. Fixed in advance; every model combination is a trial.
+  sizing:
+    symbols: [BTC/USDT]
+    horizons: [1h, 4h, 1d]
+    targets: [0.2, 0.3, 0.4]
+    rebalance_bands: [0.0, 0.1]
+    primary_band: 0.1
+    max_leverage: 1.0
   # CLOSED: single-asset direction tuning (789 trials, no edge; docs/RESEARCH_LOG.md).
   # The studies in research/archive refuse to run while this is false. Setting it
   # to true is the owner's explicit override; log the run and its trial count.

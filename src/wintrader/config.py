@@ -259,8 +259,26 @@ class ExecutionStudyConfig(_Strict):
         return self
 
 
+class SizingStudyConfig(_Strict):
+    """Volatility-targeted long-only sizing against buy-and-hold (open research)."""
+
+    symbols: list[str]
+    horizons: list[str]  # whose volatility forecast sizes the position
+    targets: list[float]  # annualised volatility aimed at
+    rebalance_bands: list[float]  # relative change in size needed before trading
+    primary_band: float  # the band the verdict is read from
+    max_leverage: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _primary_in_grid(self) -> SizingStudyConfig:
+        if self.primary_band not in self.rebalance_bands:
+            raise ValueError("research.sizing.primary_band must be in rebalance_bands")
+        return self
+
+
 class ResearchConfig(_Strict):
     execution: ExecutionStudyConfig
+    sizing: SizingStudyConfig
     orderflow_horizons: list[str]  # horizons of the with/without order-flow comparison
     # Single-asset direction tuning is closed (docs/RESEARCH_LOG.md). The studies in
     # research/archive refuse to run unless this is set to true on purpose.

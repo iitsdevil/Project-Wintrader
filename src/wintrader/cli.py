@@ -262,7 +262,7 @@ def main() -> None:
     parser.add_argument("--step", help="research: which study to run",
                         choices=["snr", "selection", "ablation", "deadzone", "volatility",
                                  "models", "sequence", "regime", "tuning", "stable",
-                                 "execution", "orderflow", "summary"])
+                                 "execution", "orderflow", "sizing", "summary"])
     parser.add_argument("--reuse", action="store_true",
                         help="backtest: reuse cached predictions instead of retraining")
     parser.add_argument("--out", default="docs/model_cards",
