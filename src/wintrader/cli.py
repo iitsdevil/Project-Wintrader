@@ -185,6 +185,10 @@ def cmd_serve(cfg: AppConfig, args: argparse.Namespace) -> None:
         from wintrader.scheduler import build_scheduler
 
         build_scheduler(cfg, blocking=False).start()
+    else:
+        from wintrader import ops
+
+        ops.start_watchdog_thread(cfg)  # notices a dead scheduler from outside it
     uvicorn.run(create_app(cfg), host=cfg.serving.host, port=cfg.serving.port)
 
 
@@ -200,7 +204,46 @@ def cmd_dashboard(cfg: AppConfig, args: argparse.Namespace) -> None:
                     "--browser.gatherUsageStats", "false"], env=env, check=False)
 
 
+def cmd_status(cfg: AppConfig, args: argparse.Namespace) -> None:
+    """Print the run status and run the self-checks. Exit code 1 if anything is wrong,
+    so it doubles as a container health check."""
+    from wintrader import ops
+
+    store = ParquetStore(cfg.data.data_dir)
+    print(json.dumps(ops.summary(cfg, store), indent=1, default=str))
+    problems = ops.watchdog(cfg)
+    for text in problems.values():
+        print(f"PROBLEM: {text}")
+    raise SystemExit(1 if problems else 0)
+
+
+def cmd_heartbeat(cfg: AppConfig, args: argparse.Namespace) -> None:
+    from wintrader import ops
+
+    print("\n".join(ops.heartbeat(cfg, ParquetStore(cfg.data.data_dir))))
+
+
+def cmd_backup(cfg: AppConfig, args: argparse.Namespace) -> None:
+    from wintrader.backup import create_backup
+
+    print(create_backup(cfg))
+
+
+def cmd_restore(cfg: AppConfig, args: argparse.Namespace) -> None:
+    from pathlib import Path as _Path
+
+    from wintrader.backup import latest_backup, restore
+
+    archive = _Path(args.archive) if args.archive else latest_backup(cfg)
+    if archive is None:
+        raise SystemExit("no backup archive found")
+    names = restore(archive, _Path(args.target), force=args.force)
+    print(f"restored {', '.join(names)} from {archive.name} into {args.target}")
+
+
 COMMANDS = {
+    "status": cmd_status, "heartbeat": cmd_heartbeat, "backup": cmd_backup,
+    "restore": cmd_restore,
     "ingest": cmd_ingest, "quality": cmd_quality, "evaluate": cmd_evaluate,
     "research": cmd_research, "backtest": cmd_backtest, "forecast": cmd_forecast,
     "retrain": cmd_retrain, "cycle": cmd_cycle, "monitor": cmd_monitor, "models": cmd_models,
@@ -227,8 +270,22 @@ def main() -> None:
                                  "execution", "orderflow", "summary"])
     parser.add_argument("--reuse", action="store_true",
                         help="backtest: reuse cached predictions instead of retraining")
+    parser.add_argument("--archive", help="restore: archive to restore (default: newest)")
+    parser.add_argument("--target", default=".", help="restore: folder to restore into")
+    parser.add_argument("--force", action="store_true",
+                        help="restore: overwrite files that already exist")
     args = parser.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    handlers: list[logging.Handler] = [logging.StreamHandler()]
+    if os.environ.get("WINTRADER_LOG_FILE"):  # rotating file, for runs without a console
+        from logging.handlers import RotatingFileHandler
+        from pathlib import Path as _Path
+
+        _Path(os.environ["WINTRADER_LOG_FILE"]).parent.mkdir(parents=True, exist_ok=True)
+        handlers.append(RotatingFileHandler(os.environ["WINTRADER_LOG_FILE"],
+                                            maxBytes=5_000_000, backupCount=5,
+                                            encoding="utf-8"))
+    logging.basicConfig(level=logging.INFO, handlers=handlers,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     COMMANDS[args.command](load_config(args.config), args)
 
 

@@ -11,3 +11,4 @@ mlflow.db
 mlartifacts/
 .claude/
 /logs/
+/backups/

@@ -20,9 +20,9 @@ from wintrader.features.build import build_feature_matrix
 from wintrader.features.inputs import FeatureInputs, load_feature_inputs
 from wintrader.holdout import holdout_access
 from wintrader.models.gbm import quantile_columns
-from wintrader.monitor.live import log_prediction, read_predictions
+from wintrader.monitor.live import log_prediction, prediction_dataset, read_predictions
 from wintrader.regime import confidence_label, regime_labels
-from wintrader.store.base import Store
+from wintrader.store.base import Store, stamp
 
 log = logging.getLogger(__name__)
 LIVE_PURPOSE = "live features and predictions from the newest bars (no evaluation)"
@@ -47,10 +47,40 @@ def latest_features(cfg: AppConfig, store: Store,
     return x, inputs
 
 
+def missed_bars(last_logged: pd.Timestamp, bar_open: pd.Timestamp, horizon: str,
+                base_tf: str) -> pd.DatetimeIndex:
+    """Open times of the bars between the last logged forecast and the current bar at
+    whose close a ``horizon`` forecast was due but never made."""
+    base = timeframe_to_timedelta(base_tf)
+    between = pd.date_range(last_logged + base, bar_open - base, freq=base)
+    return pd.DatetimeIndex([t for t in between if horizon_due(horizon, t + base)])
+
+
+def log_missed(store: Store, symbol: str, horizon: str, role: str, bar_open: pd.Timestamp,
+               base_tf: str) -> int:
+    """Record the forecasts that were never made since this role's last logged one (the
+    system was down). They are written to a separate ``missed`` dataset and are NEVER
+    filled in afterwards: a forecast made late would not be a live forecast."""
+    from wintrader.ops import missed_dataset
+
+    last = store.last_event_time(prediction_dataset(symbol, horizon, role))
+    if last is None or last >= bar_open:
+        return 0
+    gaps = missed_bars(last, bar_open, horizon, base_tf)
+    if not len(gaps):
+        return 0
+    frame = pd.DataFrame({"reason": "no forecast was made at this bar close"}, index=gaps)
+    base = timeframe_to_timedelta(base_tf)
+    return store.upsert(missed_dataset(symbol, horizon, role), stamp(frame, gaps + base, role))
+
+
 def predict_symbol(cfg: AppConfig, store: Store, symbol: str,
                    horizons: list[str] | None = None, only_due: bool = True) -> list[dict]:
     """Predict from the newest closed bar with every model role that exists and log
-    each forecast. ``only_due`` restricts to horizons whose own bar just closed."""
+    each forecast. ``only_due`` restricts to horizons whose own bar just closed.
+
+    Only the newest bar is ever predicted. Bars that passed while the system was down
+    are logged as missed, not forecast after the fact."""
     x, inputs = latest_features(cfg, store, symbol)
     bar_open = x.index[-1]
     as_of = bar_open + timeframe_to_timedelta(inputs.base_tf)
@@ -72,9 +102,13 @@ def predict_symbol(cfg: AppConfig, store: Store, symbol: str,
                 "top_features": json.dumps(
                     bundle.contributions(x, cfg.production.top_features)),
             }
+            missed = log_missed(store, symbol, horizon, role, bar_open, inputs.base_tf)
+            if missed:
+                log.warning("%s %s %s: %d forecast bar(s) missed while not running", symbol,
+                            horizon, role, missed)
             new = log_prediction(store, symbol, horizon, role, bar_open, as_of, values)
             out.append({"symbol": symbol, "horizon": horizon, "role": role,
-                        "as_of": as_of.isoformat(), "logged": new, **values})
+                        "as_of": as_of.isoformat(), "logged": new, "missed": missed, **values})
     return out
 
 

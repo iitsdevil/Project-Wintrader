@@ -233,7 +233,8 @@ def test_scheduler_has_the_three_jobs_and_a_failing_job_alerts(cfg, tmp_path, mo
         "alerts": cfg.monitoring.alerts.model_copy(update={"state": tmp_path / "s.json"})})})
     sched = scheduler.build_scheduler(c, ParquetStore(tmp_path), blocking=False)
     jobs = {j.id: str(j.trigger) for j in sched.get_jobs()}
-    assert set(jobs) == {"cycle", "monitor", "retrain"}
+    assert set(jobs) == {"cycle", "monitor", "retrain", "heartbeat", "backup", "watchdog"}
+    assert "0:15:00" in jobs["watchdog"]
     assert "hour='*/1'" in jobs["cycle"] and "second='30'" in jobs["cycle"]
     assert "day_of_week='sun'" in jobs["retrain"]
     sent = []
@@ -455,6 +456,11 @@ def test_health_and_models_endpoints(prod):
     assert health["status"] == "degraded"  # no price bars in this store: honest, not "ok"
     assert health["registry"] and health["approved_models"] == 1
     assert health["data"][SYMBOL]["fresh"] is False
+    # operations: when things last ran, per served model, and whether the scheduler is alive
+    assert {"scheduler_ok", "last_cycle_age_min", "last_ingest", "last_forecast_run", "jobs",
+            "missed_forecasts_24h", "disk_used_pct"} <= set(health)
+    model = health["models"][f"{SYMBOL} {HORIZON}"]
+    assert model["last_retrain"] and model["last_forecast"] and model["version"] >= 1
     models = client.get("/models").json()
     assert {m["version"] for m in models} >= {1, 2}
     assert {"name", "role", "approved", "trading_edge", "gate_failures", "trading_failures",

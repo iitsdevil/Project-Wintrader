@@ -434,6 +434,9 @@ class SchedulerConfig(_Strict):
     bar_close_delay_s: int = Field(ge=0, lt=60)  # wait for the exchange to finalise the bar
     monitor_cron: str
     retrain_cron: str
+    heartbeat_cron: str  # daily status message
+    backup_cron: str  # nightly backup of the file-based state
+    watchdog_minutes: int = Field(gt=0)  # how often the self-checks run
     misfire_grace_s: int = Field(gt=0)
 
 
@@ -458,6 +461,25 @@ class MonitoringConfig(_Strict):
     accuracy_tolerance: float = Field(ge=0)
     report: Path
     alerts: AlertConfig
+
+
+class BackupConfig(_Strict):
+    dir: Path  # where archives go: put this on a different disk or machine
+    keep: int = Field(gt=0)  # newest archives kept
+    include: list[Path]  # files and folders that make up the state
+
+
+class OpsConfig(_Strict):
+    """Keeping the system running: run status, self-checks, backups.
+
+    WINTRADER_HEALTHCHECK_URL (environment) is pinged after every successful cycle; an
+    external dead-man's switch such as healthchecks.io alerts when the pings stop."""
+
+    status: Path  # last success / failure of every scheduled job
+    max_cycle_age_min: float = Field(gt=0)  # alert if no cycle succeeded for this long
+    disk_alert_pct: float = Field(gt=0, le=100)
+    ping_timeout_s: float = Field(gt=0)
+    backup: BackupConfig
 
 
 class DashboardConfig(_Strict):
@@ -557,6 +579,7 @@ class AppConfig(_Strict):
     serving: ServingConfig
     scheduler: SchedulerConfig
     monitoring: MonitoringConfig
+    ops: OpsConfig
     dashboard: DashboardConfig
 
 

@@ -16,7 +16,7 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
-from wintrader import registry
+from wintrader import ops, registry
 from wintrader.config import AppConfig
 from wintrader.data.ohlcv import timeframe_to_timedelta
 from wintrader.serve import service
@@ -129,7 +129,23 @@ def create_app(cfg: AppConfig, store: Store | None = None) -> FastAPI:
             monitoring = {"generated": rep["generated"],
                           "stale_feeds": len(rep["feeds"]["stale_or_failed"]),
                           "models_with_alerts": sum(1 for m in rep["models"] if m.get("alerts"))}
+        s = ops.summary(cfg, store, now)
+        served = {f"{m['symbol']} {m['horizon']}": m for m in models
+                  if m["role"] == registry.CHAMPION}
+        per_model = {
+            name: {"version": m["version"], "last_retrain": m["trained_at"],
+                   "last_forecast": s["last_forecast"].get(
+                       f"{m['symbol'].replace('/', '-')}/{m['horizon']}")}
+            for name, m in served.items()}
+        ok = ok and s["scheduler_ok"]
         return {"status": "ok" if ok else "degraded", "time": now.isoformat(timespec="seconds"),
+                "scheduler_ok": s["scheduler_ok"], "last_cycle_age_min": s["last_cycle_age_min"],
+                "last_ingest": s["jobs"].get(ops.INGEST, {}).get("last_success"),
+                "last_forecast_run": s["jobs"].get(ops.FORECAST, {}).get("last_success"),
+                "jobs": s["jobs"], "models": per_model,
+                "missed_forecasts_24h": s["missed_forecasts_24h"],
+                "missed_forecasts_total": s["missed_forecasts_total"],
+                "disk_used_pct": s["disk_used_pct"],
                 "data": bars, "registry": registry_ok, "approved_models": champions,
                 "models_with_trading_edge": sum(
                     1 for m in models if m["role"] == registry.CHAMPION and m["trading_edge"]),

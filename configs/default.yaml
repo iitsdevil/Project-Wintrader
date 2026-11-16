@@ -367,7 +367,24 @@ scheduler:
   bar_close_delay_s: 30
   monitor_cron: "15 0 * * *"       # daily 00:15 UTC
   retrain_cron: "30 1 * * sun"     # weekly, Sunday 01:30 UTC
+  heartbeat_cron: "0 8 * * *"      # daily status message, 08:00 UTC
+  backup_cron: "30 2 * * *"        # nightly, 02:30 UTC
+  watchdog_minutes: 15
   misfire_grace_s: 600
+
+# Operations. WINTRADER_HEALTHCHECK_URL (environment, optional) is pinged after every
+# successful cycle: point it at a dead-man's switch such as healthchecks.io.
+ops:
+  status: reports/status.json
+  max_cycle_age_min: 75            # an hourly cycle that is 15 minutes late
+  disk_alert_pct: 85
+  ping_timeout_s: 10
+  backup:
+    dir: backups                   # use another disk or machine (Docker: the ./backups mount)
+    keep: 14
+    # mlflow.db and mlartifacts exist only without Docker; there the registry lives in
+    # PostgreSQL and is dumped by the `backup` service.
+    include: [data, results, reports, mlflow.db, mlartifacts]
 
 monitoring:
   window_bars: 720                 # last 30 days of inputs vs the training reference
