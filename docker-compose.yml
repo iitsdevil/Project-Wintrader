@@ -7,23 +7,33 @@
 #   docker compose run --rm scheduler retrain     # validate, apply gates, register models
 #   docker compose up -d                          # API :8000, dashboard :8501, MLflow UI :5000
 #
+# Every service restarts by itself after a crash or a reboot (restart: unless-stopped).
+# State lives in named volumes; backups are written to BACKUP_DIR on the host.
+#
 # Ports are bound to localhost only. Put a reverse proxy with authentication in front
 # before exposing anything: neither the API nor MLflow has authentication of its own.
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "5"}   # rotating logs, 50 MB per service at most
 
 x-app: &app
   build: .
   image: wintrader:latest
   restart: unless-stopped
+  logging: *logging
   environment:
     WINTRADER_MLFLOW_URI: http://mlflow:5000
     WINTRADER_CONFIG: /app/configs/default.yaml
     WINTRADER_DISCORD_WEBHOOK: ${WINTRADER_DISCORD_WEBHOOK:-}
     WINTRADER_TELEGRAM_TOKEN: ${WINTRADER_TELEGRAM_TOKEN:-}
     WINTRADER_TELEGRAM_CHAT_ID: ${WINTRADER_TELEGRAM_CHAT_ID:-}
+    WINTRADER_HEALTHCHECK_URL: ${WINTRADER_HEALTHCHECK_URL:-}
   volumes:
     - market-data:/app/data          # Parquet store: market data and the prediction log
     - reports:/app/reports
     - results:/app/results           # includes the holdout audit log
+    - ${BACKUP_DIR:-./backups}:/app/backups   # nightly archives, on the host
     - ./configs:/app/configs:ro
   depends_on:
     mlflow:
@@ -33,6 +43,7 @@ services:
   db:
     image: timescale/timescaledb:latest-pg16
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: wintrader
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -52,6 +63,7 @@ services:
       dockerfile: docker/mlflow.Dockerfile
     image: wintrader-mlflow:latest
     restart: unless-stopped
+    logging: *logging
     command: >
       mlflow server
       --backend-store-uri postgresql://wintrader:${POSTGRES_PASSWORD}@db:5432/mlflow
@@ -81,8 +93,30 @@ services:
   scheduler:
     <<: *app
     command: ["schedule"]
-    healthcheck:
-      disable: true                  # no HTTP server in this container
+    healthcheck:                     # healthy while a cycle succeeded in the last 75 minutes
+      test: ["CMD", "python", "-c", "import json,sys,datetime as d; t=d.datetime.fromisoformat(json.load(open('/app/reports/status.json'))['cycle']['last_success']); sys.exit((d.datetime.now(d.timezone.utc)-t).total_seconds()>4500)"]
+      interval: 5m
+      timeout: 10s
+      retries: 1
+      start_period: 75m
+
+  backup:                            # nightly dump of the MLflow database and model files
+    image: timescale/timescaledb:latest-pg16
+    restart: unless-stopped
+    logging: *logging
+    entrypoint: ["/scripts/pg_backup.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: wintrader
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      KEEP: "14"
+    volumes:
+      - ./docker/backup:/scripts:ro
+      - mlflow-artifacts:/mlartifacts
+      - ${BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      db:
+        condition: service_healthy
 
   dashboard:
     <<: *app

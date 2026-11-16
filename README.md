@@ -55,7 +55,13 @@ Commands (all take `--config` or the `WINTRADER_CONFIG` environment variable):
 cp .env.example .env
 ```
 
-Set `POSTGRES_PASSWORD` in `.env` (and, optionally, the alert targets), then:
+Set `POSTGRES_PASSWORD` in `.env`, and the Telegram and health-check values described
+under "Alerts" below. `.env` is git-ignored: secrets never go into the repository.
+On Linux, make the backup folder writable for the container user first:
+
+```bash
+mkdir -p backups && sudo chown 1000:1000 backups
+```
 
 ```bash
 docker compose build
@@ -82,6 +88,28 @@ http://localhost:8501 and the MLflow UI on http://localhost:5000. All are bound 
 localhost and have no authentication: put a reverse proxy with authentication in front
 before exposing them.
 
+Check that everything is up and what ran last:
+
+```bash
+docker compose ps
+```
+
+```bash
+docker compose exec scheduler python -m wintrader status
+```
+
+```bash
+docker compose logs --tail 50 scheduler
+```
+
+Every service has `restart: unless-stopped`, so the stack comes back by itself after a
+crash or a reboot (enable the Docker service at boot: `sudo systemctl enable docker`).
+Logs rotate at 10 MB, five files per service. State lives in named volumes
+(`market-data`, `results`, `reports`, `db-data`, `mlflow-artifacts`).
+
+> The Docker stack has not yet been run end to end on a machine with Docker; the
+> commands above are the intended procedure. See "Operations" for what is tested.
+
 ### Run it without Docker
 
 ```bash
@@ -102,7 +130,10 @@ powershell -File scripts\install_scheduler_task.ps1
 
 This registers a per-user task, "Wintrader Scheduler", that starts
 `scripts\run_scheduler.cmd` at logon. The launcher runs `wintrader schedule` and
-restarts it a minute after any exit; output goes to `logs\scheduler.log`. Nothing
+restarts it a minute after any exit; the application log is `logs\wintrader.log`
+(rotated, five files of 5 MB). The task shows a console window, and closing that
+window stops the scheduler: this is a stopgap until the Docker stack runs on an
+always-on machine. Nothing
 runs while the PC is asleep or off: price bars are back-filled on the next cycle,
 but open interest and long/short ratio older than 30 days are lost. Run only one
 scheduler at a time. Remove the task with
@@ -158,11 +189,75 @@ run. `GET /models` lists every registered version.
 
 ### Alerts
 
-Set `WINTRADER_DISCORD_WEBHOOK`, or `WINTRADER_TELEGRAM_TOKEN` and
-`WINTRADER_TELEGRAM_CHAT_ID`, in the environment (`.env` for Docker). Without them
-alerts are written to the log only. Alerts fire for stale or failing feeds, feature
-drift, a shifted P(up) distribution, live performance worse than the backtest, a
-rollback, and a failed scheduled job.
+Set `WINTRADER_TELEGRAM_TOKEN` and `WINTRADER_TELEGRAM_CHAT_ID` (and/or
+`WINTRADER_DISCORD_WEBHOOK`) in the environment: `.env` for Docker. Without them alerts
+are written to the log only. To get the Telegram values: message @BotFather, send
+`/newbot`, copy the token; then message your new bot once and ask @userinfobot for
+your chat ID.
+
+| Alert | Raised by | When |
+|---|---|---|
+| Scheduler not running | watchdog (in the API container and in the scheduler) | no successful cycle for 75 minutes |
+| Ingest failure | every cycle | any feed raised an error |
+| Stale feed | daily monitoring | a feed delivered nothing new for its `stale_after` |
+| Forecast job failure | every cycle | a forecast or any scheduled job raised an error |
+| Missed forecasts | first cycle after downtime | bars passed with no forecast |
+| Disk above 85% | watchdog | `ops.disk_alert_pct` |
+| Database unreachable | watchdog | the model registry does not answer |
+| Drift, calibration, rollback | daily monitoring | see "Gates, promotion, rollback" |
+| Daily status | 08:00 UTC | always, one message |
+
+The same alert is not repeated within `monitoring.alerts.cooldown_hours` (6).
+
+### Operations: health, downtime, backups
+
+- **Health.** `GET /health` reports whether the scheduler is alive, the last
+  successful ingest and forecast run, the last forecast and last retrain per served
+  model, missed forecasts, disk use and data freshness. `wintrader status` prints the
+  same and exits with code 1 if a self-check fails.
+- **External check.** Nothing inside a dead machine can raise an alarm. Create a check
+  on healthchecks.io (period 1 hour, grace 15 minutes) and put its ping URL in
+  `WINTRADER_HEALTHCHECK_URL`; it is pinged after every successful cycle, and
+  healthchecks.io notifies you when the pings stop.
+- **After downtime.** The first cycle back-fills the data: every feed resumes from its
+  last stored row. Open interest and long/short ratio can only be recovered for the
+  last 30 days. Forecasts are never back-filled: bars that passed are written to the
+  `missed/...` datasets and counted in `/health`, so the live record only ever holds
+  forecasts that were made on time.
+- **Backups.** Nightly at 02:30 UTC the scheduler archives the Parquet store
+  (market data, forecast log, missed-forecast log), `results/` and `reports/` to
+  `ops.backup.dir`, keeping the newest 14. In Docker that is `BACKUP_DIR` on the host,
+  where the `backup` service also writes a `pg_dump` of the MLflow database and an
+  archive of the model files. Point `BACKUP_DIR` at another disk or a synced folder:
+  a backup on the same disk does not survive that disk.
+
+Back up now, then restore into an empty folder to check it:
+
+```bash
+.venv\Scripts\python -m wintrader backup
+```
+
+```bash
+.venv\Scripts\python -m wintrader restore --target restore_test
+```
+
+`restore` verifies the archive's checksum first and refuses to overwrite existing
+files unless `--force` is given. In Docker, restore the registry with:
+
+```bash
+docker compose stop api scheduler dashboard mlflow
+```
+
+```bash
+docker compose run --rm --entrypoint /scripts/pg_restore.sh backup
+```
+
+```bash
+docker compose up -d
+```
+
+Tested: the file backup and restore (automated round-trip test, and a real run on
+this project's data). Not yet tested: the two PostgreSQL scripts, which need Docker.
 
 ## Leakage rules and where they are enforced
 
