@@ -5,6 +5,20 @@ regime/confidence label per asset and horizon (1h, 4h, 1d, 1w).
 
 Design and data-flow diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Status: v1.0
+
+- **Served:** five calibrated forecasts (BTC 1h and 4h, SOL 1h and 4h, JUP 1h). Each has
+  a card with its version, feature-set hash, data range and gate results:
+  [docs/model_cards/MODEL_CARD.md](docs/model_cards/MODEL_CARD.md).
+- **No trading edge.** No model beats the baselines after costs. Every served forecast
+  says so in the API, the CLI and the dashboard.
+- **Research:** 789 trials so far, all logged in
+  [docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md). Single-asset direction tuning is closed
+  and blocked by `research.allow_single_asset_direction_tuning: false`. Append every
+  new experiment and its trial count to that log.
+- **Final-test holdout** (2026-02-14 to 2026-11-15): locked, never evaluated.
+- **CI:** ruff, mypy and the test suite run on every push (`.github/workflows/ci.yml`).
+
 ## Setup
 
 ```bash

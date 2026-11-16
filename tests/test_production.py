@@ -437,6 +437,27 @@ def test_a_forecast_without_a_trading_edge_is_served_and_says_so(prod, tmp_path)
         assert registry.list_models(sub)[0]["trading_edge"] is (label == "edge")
 
 
+def test_model_cards_are_written_from_the_registry(prod, tmp_path):
+    from wintrader.cards import INDEX, card_name, write_cards
+    from wintrader.store.base import dataset_id, stamp
+
+    c, store = prod["cfg"], prod["store"]
+    bars = prod["inputs"].ohlcv
+    store.upsert(dataset_id("ohlcv", c.data.exchange, "1h", SYMBOL),
+                 stamp(bars, bars.index + pd.Timedelta(hours=1), c.data.exchange))
+    files = write_cards(c, store, tmp_path, "v9.9")
+    assert [f.name for f in files] == [card_name(SYMBOL, HORIZON), INDEX]
+    bundle = registry.load(c, SYMBOL, HORIZON)
+    card = files[0].read_text(encoding="utf-8")
+    for fact in ("Release **v9.9**", f"`{bundle.feature_set_hash}`", f"| Version | {bundle.version} ",
+                 bundle.trained_at, c.evaluation.holdout_start, "Deflated Sharpe Ratio",
+                 "Forecast-quality gates", f"{len(bundle.features)} features"):
+        assert fact in card, fact
+    assert "FAIL" not in card.split("## Trading gates")[0]  # it is served: forecast gates pass
+    index = files[1].read_text(encoding="utf-8")
+    assert f"| {SYMBOL} | {HORIZON} | {bundle.version} |" in index and "Not served" in index
+
+
 def test_registry_location_ignores_mlflows_own_environment_variable(prod, monkeypatch):
     """MLflow sets MLFLOW_TRACKING_URI itself; it must never redirect the registry."""
     from wintrader.tracking import tracking_uri

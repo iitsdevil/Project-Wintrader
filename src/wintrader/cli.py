@@ -192,6 +192,13 @@ def cmd_dashboard(cfg: AppConfig, args: argparse.Namespace) -> None:
                     "--browser.gatherUsageStats", "false"], env=env, check=False)
 
 
+def cmd_model_cards(cfg: AppConfig, args: argparse.Namespace) -> None:
+    from wintrader.cards import write_cards
+
+    files = write_cards(cfg, ParquetStore(cfg.data.data_dir), Path(args.out), args.release)
+    print("\n".join(str(f) for f in files))
+
+
 def cmd_status(cfg: AppConfig, args: argparse.Namespace) -> None:
     """Print the run status and run the self-checks. Exit code 1 if anything is wrong,
     so it doubles as a container health check."""
@@ -230,8 +237,8 @@ def cmd_restore(cfg: AppConfig, args: argparse.Namespace) -> None:
 
 
 COMMANDS = {
-    "status": cmd_status, "heartbeat": cmd_heartbeat, "backup": cmd_backup,
-    "restore": cmd_restore,
+    "model-cards": cmd_model_cards, "status": cmd_status, "heartbeat": cmd_heartbeat,
+    "backup": cmd_backup, "restore": cmd_restore,
     "ingest": cmd_ingest, "quality": cmd_quality, "evaluate": cmd_evaluate,
     "research": cmd_research, "backtest": cmd_backtest,
     "retrain": cmd_retrain, "cycle": cmd_cycle, "monitor": cmd_monitor, "models": cmd_models,
@@ -258,6 +265,10 @@ def main() -> None:
                                  "execution", "orderflow", "summary"])
     parser.add_argument("--reuse", action="store_true",
                         help="backtest: reuse cached predictions instead of retraining")
+    parser.add_argument("--out", default="docs/model_cards",
+                        help="model-cards: folder to write the cards to")
+    parser.add_argument("--release", default="unreleased",
+                        help="model-cards: release name printed on the cards")
     parser.add_argument("--archive", help="restore: archive to restore (default: newest)")
     parser.add_argument("--target", default=".", help="restore: folder to restore into")
     parser.add_argument("--force", action="store_true",
