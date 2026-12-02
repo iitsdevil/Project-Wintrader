@@ -144,16 +144,34 @@ Models then live in `mlflow.db` + `mlartifacts/` next to the project.
 powershell -File scripts\install_scheduler_task.ps1
 ```
 
-This registers a per-user task, "Wintrader Scheduler", that starts
-`scripts\run_scheduler.cmd` at logon. The launcher runs `wintrader schedule` and
-restarts it a minute after any exit; the application log is `logs\wintrader.log`
-(rotated, five files of 5 MB). The task shows a console window, and **closing that
-window stops the scheduler**: minimise it instead. Running it without a window does
-not work with a Microsoft Store Python (three ways were tried), so this is a stopgap
-until the Docker stack runs on an always-on machine. Nothing
-runs while the PC is asleep or off: price bars are back-filled on the next cycle,
-but open interest and long/short ratio older than 30 days are lost. Run only one
-scheduler at a time. Remove the task with
+This registers a per-user task, "Wintrader Scheduler", that runs `wintrader schedule`
+at logon and checks every 15 minutes: if the scheduler is not running (crash, closed
+window, the PC woke from sleep) it is started again. The application log is
+`logs\wintrader.log` (rotated, five files of 5 MB).
+
+How it runs depends on the Python the `.venv` is built on, and the script picks the
+mode itself:
+
+- **python.org Python: no window.** It runs `pythonw.exe` in the background.
+- **Microsoft Store Python: a console window.** The Store Python cannot be started from
+  Task Scheduler without one. Closing the window stops the scheduler until the next
+  15-minute check.
+
+To move to the windowless mode, install Python 3.11 from python.org (per-user is
+enough), rebuild the environment on it, then run the install script again:
+
+```bash
+%LOCALAPPDATA%\Programs\Python\Python311\python.exe -m venv .venv
+```
+
+```bash
+.venv\Scripts\python -m pip install -e ".[dev,research,serve,dashboard]"
+```
+
+Nothing runs while the PC is asleep or off: price bars are back-filled on the next
+cycle and the missed forecasts are logged as missing; open interest and long/short
+ratio older than 30 days are lost. Run only one scheduler at a time. Pause it with
+`Disable-ScheduledTask -TaskName "Wintrader Scheduler"`; remove it with
 `Unregister-ScheduledTask -TaskName "Wintrader Scheduler"`.
 
 ### Dashboard

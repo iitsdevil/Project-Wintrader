@@ -7,3 +7,5 @@
 2026-11-16T21:12:51.641529+00:00	recording outcomes of live forecasts (no model evaluation or selection)
 2026-11-16T21:12:59.929974+00:00	weekly live report: prices for the naive volatility of backtest rows (no evaluation)
 2026-11-16T21:13:11.576408+00:00	risk tool: newest price for display (no evaluation)
+2026-12-02T18:32:54.416905+00:00	live features and predictions from the newest bars (no evaluation)
+2026-12-02T18:33:16.701026+00:00	recording outcomes of live forecasts (no model evaluation or selection)
