@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forecast Studio · Wintrader</title><link rel="stylesheet" href="/static/studio.css">
+<script defer src="/static/studio.js"></script></head><body>
+<header><a href="/">← Wintrader</a><span id="sync" role="status">Reading recorder…</span></header>
+<main>
+<div class="row"><div><small>SPOT RESEARCH / USDT</small><h1>Forecast Studio</h1></div>
+<div class="row"><select aria-label="Coin" id="coin"></select><select aria-label="Candle length" id="frame">
+<option>1m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option></select>
+<select aria-label="Score window" id="days"><option value="1">24 hours</option><option value="7" selected>7 days</option><option value="30">30 days</option></select></div></div>
+<p id="stamp"></p>
+<div id="warning" role="alert"></div>
+<div id="desk" hidden>
+<div class="metrics" id="summary"></div>
+<section><div class="row"><h2>Forecast replay</h2><span id="legend">Mint band · 80% target &nbsp; / &nbsp; White · close &nbsp; / &nbsp; Orange · miss</span></div>
+<svg role="img" aria-label="Recorded ranges and actual closes" viewBox="0 0 900 220" id="plot"></svg>
+<input id="replay" type="range" min="0" max="0" value="0" aria-label="Inspect a settled candle"><p id="point"></p>
+<details><summary>Model evidence &amp; reliability</summary><div id="detail"></div></details></section>
+<div class="grid"><section><h2>Active price ranges</h2><svg id="cone" viewBox="0 0 450 150" role="img" aria-label="Lower and upper estimates by horizon"></svg><p id="frameNote"></p></section>
+<section><h2>Order book heatmap</h2><svg id="heat" viewBox="0 0 450 150" role="img" aria-label="Largest bid and ask by price over 30 minutes"></svg><p id="levels"></p></section></div>
+<div class="grid"><section><small>SHADOW ONLY</small><h2>Movement &amp; range</h2><div id="lab"></div></section>
+<section><small>HISTORICAL SCENARIOS</small><h2>Portfolio stress test</h2>
+<p>Amounts in USDT at entry. Matching candles preserve moves shared across coins.</p>
+<div class="fields" id="weights"></div><div class="fields">
+<label>Cost, round trip (bp)<input id="fee" type="number" min="0" max="1000" value="20"></label>
+<label>Hold (candles)<input id="hold" type="number" min="1" max="48" value="1"></label>
+<label>Selected coin target<input id="target" type="number" placeholder="USDT" min="0" step="any"></label></div>
+<div id="risk"></div></section></div>
+<section><div class="row"><h2>Market scanner</h2><select id="rank" aria-label="Rank by"><option value="vol">Volatility</option><option value="volume">Relative volume</option><option value="risk">Downside</option><option value="skill">Brier improvement</option><option value="trend">Relative trend</option></select></div>
+<div class="scroll"><table><thead><tr><th>Asset</th><th>State</th><th>Mean |move|</th><th>Volume</th><th>Low vs close</th><th>vs BTC</th><th>Book tilt</th><th>OI Δ 1h</th><th>Liquidations 1h</th><th>Δ Brier</th></tr></thead><tbody id="scan"></tbody></table></div>
+<p id="breadth"></p><p>Eight-bar volatility, volume vs prior 48 bars, summed returns vs BTC over 24 bars. Observed liquidations may be incomplete. Select a coin to inspect it.</p></section>
+<div class="grid"><section><h2>Watch conditions</h2><p>Local alerts while this page is open. Thresholds apply to the selected coin and timeframe.</p>
+<div class="fields"><label>Mean |move| %<input id="volatile" type="number" min="0" step=".1" value="1"></label><label>Volume multiple<input id="surge" type="number" min="0" value="3"></label><label>Liquidations USDT<input id="liq" type="number" min="0" value="1000000"></label></div>
+<label><input type="checkbox" id="notify"> Browser notifications for new conditions</label>
+<p id="alerts" aria-live="polite"></p></section>
+<section><h2>Ask the ledger</h2><p>Local answers from this scorecard. Ask about accuracy, risk, regime, range or availability.</p>
+<form id="ask"><input id="question" aria-label="Question" placeholder="How reliable is this forecast?" required><button>Ask</button></form><p id="answer" aria-live="polite"></p></section></div>
+<p id="versions"></p><a id="export" download="wintrader.json">Download evidence (JSON)</a>
+</div></main></body></html>

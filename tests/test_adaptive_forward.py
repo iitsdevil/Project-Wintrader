@@ -48,7 +48,8 @@ class ForwardProtocolTests(unittest.TestCase):
         def candle(close, px):
             return [(close - step) * 1000, px, px + 3, px - 3, px, 100, close * 1000 - 1]
 
-        raw = [candle(t, 100.0 + (t // step) % 11) for t in range(start - 721 * step, start + 1, step)]
+        raw = [candle(t, 100.0 + (t // step) % 11)
+               for t in range(start - 721 * step, start + 1, step)]
         unfinished = candle(start + step, 900.0)
         bars = af.closed_candles(raw + [unfinished], step, start + 2)
         self.assertEqual(bars.index.tolist()[-1], start)

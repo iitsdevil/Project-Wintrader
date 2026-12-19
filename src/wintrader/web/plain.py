@@ -114,7 +114,8 @@ def _range(db: Path, pair: str, horizon: str, now: float) -> dict[str, Any]:
             """SELECT count(*), sum(c.outcome BETWEEN r.low AND r.high)
             FROM ranges r JOIN calls c USING(pair,horizon,origin)
             WHERE r.version=? AND c.version=? AND pair=? AND horizon=?
-            AND c.outcome IS NOT NULL AND r.issued-origin BETWEEN 0 AND 10""",
+            AND c.outcome IS NOT NULL AND r.issued-origin BETWEEN 0 AND 10
+            AND c.issued-origin BETWEEN 0 AND 10""",
             (range_trial.VERSION, pulse.VERSION, pair, horizon)).fetchone()
         out["live"] = {"n": n, "in_range": inside or 0}
     return out

@@ -14,7 +14,17 @@ from typing import Any
 import pandas as pd
 import requests
 
-from wintrader import futures_monitor, move_log, news, pressure, pulse, range_trial, watch
+from wintrader import (
+    backup,
+    futures_monitor,
+    move_log,
+    news,
+    pressure,
+    pulse,
+    range_trial,
+    studio,
+    watch,
+)
 from wintrader.config import AppConfig
 from wintrader.flow import signals
 from wintrader.web import summary
@@ -94,6 +104,10 @@ def forecast(db: Path, pair: str, h: str) -> None:
     except Exception:
         log.exception("Range trial unavailable for %s %s", pair, h)
     try:
+        studio.record(db,pair,h,bars)
+    except Exception:
+        log.exception("Shadow recorder unavailable for %s %s",pair,h)
+    try:
         watch.record(db,pair,h,bars)
     except Exception:
         log.exception("Move watch unavailable for %s %s", pair,h)
@@ -136,7 +150,8 @@ def run(cfg: AppConfig, stop: threading.Event) -> None:
     db.parent.mkdir(parents=True, exist_ok=True)
     pairs = [summary.exchange_pair(s) for s in cfg.data.symbols]
     jobs: list[tuple[float, Any, tuple[Any, ...]]] = [
-        (cfg.news.refresh_minutes * 60, news.collect, (cfg,))
+        (cfg.news.refresh_minutes * 60, news.collect, (cfg,)),
+        (3600, backup.site_snapshot, (db, cfg.ops.backup.dir / "recorder", cfg.ops.backup.keep)),
     ]
     threading.Thread(target=futures_monitor.stream,args=(db,pairs,stop),daemon=True).start()
     for pair in pairs:

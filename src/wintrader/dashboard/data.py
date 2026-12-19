@@ -67,7 +67,7 @@ def current_forecasts(cfg: AppConfig, store: Store, close: dict[str, pd.Series],
             preds = None if role is None else read_predictions(store, symbol, horizon, role)
             last = None if preds is None or preds.empty else preds.iloc[-1]
             why = None if role is None else current_refusal(store, symbol, horizon, role, last, now)
-            if why is not None or last is None:
+            if why is not None or last is None or preds is None:
                 rows.append({"symbol": symbol, "horizon": horizon, "status": why or (
                     "no model registered" if role is None else "no prediction logged yet")})
                 continue

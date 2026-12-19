@@ -15,7 +15,7 @@ from wintrader.web import plain, summary
 
 NOW = 1_797_000_000 // 86400 * 86400 + 10 * 3600 + 120
 CALLS = """CREATE TABLE calls(version TEXT,pair TEXT,horizon TEXT,origin INTEGER,
-    price REAL,outcome REAL)"""
+    price REAL,outcome REAL,issued REAL)"""
 
 
 def feed(now, last_factor=1.0, shift=0):
@@ -74,8 +74,8 @@ def test_live_record_counts_only_finished_ranges_made_on_time(tmp_path):
         start = NOW // 3600 * 3600
         for hours, late, outcome in [(4, 2, 100.5), (3, 2, 103.0), (2, 60, 100.5), (0, 2, None)]:
             t = start - hours * 3600
-            con.execute("INSERT INTO calls VALUES(?,?,?,?,?,?)",
-                        (pulse.VERSION, "BTCUSDT", "1h", t, 100.0, outcome))
+            con.execute("INSERT INTO calls VALUES(?,?,?,?,?,?,?)",
+                        (pulse.VERSION, "BTCUSDT", "1h", t, 100.0, outcome, t))
             con.execute("INSERT INTO ranges VALUES(?,?,?,?,?,?,?)",
                         (range_trial.VERSION, "BTCUSDT", "1h", t, t + late, 99.0, 101.0))
     got = plain._range(db, "BTCUSDT", "1h", NOW)
@@ -95,8 +95,8 @@ def test_moves_count_from_the_close_the_range_was_built_on(tmp_path):
     # A range whose starting price is unknown cannot say how far the price may move.
     assert plain._range(db, "JUPUSDT", "15m", NOW)["range"] is None
     with sqlite3.connect(db) as con:
-        con.execute("INSERT INTO calls VALUES(?,?,?,?,?,?)",
-                    (pulse.VERSION, "JUPUSDT", "15m", start, 0.2, None))
+        con.execute("INSERT INTO calls VALUES(?,?,?,?,?,?,?)",
+                    (pulse.VERSION, "JUPUSDT", "15m", start, 0.2, None, start))
     got = plain._range(db, "JUPUSDT", "15m", NOW)["range"]
     assert (got["down"], got["up"]) == pytest.approx((-0.0025, 0.0125))
 

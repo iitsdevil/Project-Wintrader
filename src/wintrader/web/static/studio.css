@@ -1,0 +1,14 @@
+*{box-sizing:border-box}body{margin:0;background:#09121c;color:#eaf3ff;font:15px/1.55 system-ui;color-scheme:dark}
+main,header{max-width:1220px;margin:auto;padding:24px 4%}header,.row,.fields,form{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{border-bottom:1px solid #263749}p,span,label,th{font-size:13px;color:#adbed1}a,small,summary{color:#70e5ce;text-decoration:none;cursor:pointer}small{letter-spacing:.12em;font-weight:650;font-size:11px}
+h1,h2{letter-spacing:-.035em;margin:0}h1{font-size:clamp(28px,4vw,44px)}h2{font-size:20px;margin-bottom:8px}
+section,.tile{background:#101f2d;border:1px solid #24384b;border-radius:15px;padding:20px;min-width:0;margin-bottom:14px}
+.grid,.metrics{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}.metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+.tile b{display:block;font-size:clamp(19px,2.3vw,30px);font-weight:550;font-variant-numeric:tabular-nums}
+button,select,input{font:inherit;background:#0a1622;color:#effaff;border:1px solid #354b60;border-radius:8px;padding:9px;max-width:100%;accent-color:#6ae4cb}
+button,select{cursor:pointer}button:hover,select:hover{border-color:#70e5ce}button{color:#70e5ce}
+.fields label{flex:1;min-width:95px;margin:5px 0}.fields input,input[type=range],svg{display:block;width:100%}form input{flex:1;min-width:100px}
+.scroll{overflow:auto}table{width:100%;white-space:nowrap;border-collapse:collapse}td,th{text-align:right;padding:9px;border-bottom:1px solid #233548;font-variant-numeric:tabular-nums}td:first-child,th:first-child{text-align:left}
+#warning,#alerts{color:#ffbc83;margin-bottom:12px}details{border-top:1px solid #283c4f;padding-top:12px}
+.bar{height:14px;border-radius:4px;overflow:hidden;display:flex;margin:14px 0}#risk b,#answer{color:#8ee7d6}svg{margin-top:10px}
+@media(max-width:780px){.grid{display:block}.metrics{grid-template-columns:1fr 1fr;gap:8px}.tile,section{padding:13px}.tile{margin-bottom:5px}main{padding:16px 3%}header{padding:13px}input,select{font-size:16px}.row{gap:6px}#sync{max-width:58%}}

@@ -107,7 +107,7 @@ def risk_plan(cfg: AppConfig, store: Store, symbol: str, horizon: str, account: 
     why = current_refusal(store, symbol, horizon, registry.CHAMPION, last, now)
     if why is not None:
         raise RiskUnavailable(why)
-    if last is None:
+    if last is None or preds is None:
         raise RiskUnavailable(f"no forecast logged yet for {symbol} {horizon}")
     with holdout_access(cfg, PRICE_PURPOSE, daily=True):
         close = load_ohlcv(store, cfg.data.exchange, symbol, cfg.data.base_timeframe)["close"]

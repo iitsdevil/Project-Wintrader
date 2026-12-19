@@ -60,7 +60,7 @@ function checkList(h) {
 
 function rangeRecord(h, minimum) {
   const { live, range_tested: tested } = h;
-  const past = tested ? `Right ${pct(tested)} of the time in past tests.` : "";
+  const past = tested ? `Closed inside ${pct(tested)} of the time across BTC, SOL and JUP in past tests.` : "";
   if (!live.n) return past || "No finished ranges yet.";
   const score = `${live.in_range} of ${live.n}`;
   return past + (live.n < minimum ? ` Live so far: ${score}.`

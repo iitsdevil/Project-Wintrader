@@ -1,0 +1,33 @@
+// Run with Playwright and Chrome against a loopback site containing settled calls.
+const {chromium}=require("playwright");
+const assert=require("node:assert/strict");
+(async()=>{
+ const browser=await chromium.launch({channel:"chrome",headless:true});
+ try {
+  for(const width of [1280,390]){
+   const page=await browser.newPage({viewport:{width,height:900}});
+   const errors=[];
+   page.on("pageerror",err=>errors.push(err.message));
+   await page.goto("http://127.0.0.1:"+(process.env.STUDIO_PORT||8792)+"/studio");
+   await page.waitForSelector("#plot circle",{state:"attached"});
+   await page.screenshot({path:"reports/forecast-"+width+".png",fullPage:true});
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+   await page.fill("#question","How accurate?");
+   await page.click("#ask button");
+   await page.waitForFunction(()=>document.getElementById("answer").textContent.includes("always non-up"));
+   await page.fill("#hold","2");
+   assert.match(await page.innerText("#risk"),/windows/);
+   await page.selectOption("#coin","SOLUSDT");
+   assert.match(await page.innerText("#stamp"),/SOLUSDT/);
+   await page.selectOption("#frame","1m");
+   await page.waitForFunction(()=>document.getElementById('stamp').textContent.includes('1m'));
+   await page.locator("#replay").press("Home");
+   await page.selectOption("#rank","risk");
+   assert.equal(await page.locator("#scan tr").count(),3);
+   await page.screenshot({path:"reports/studio-"+width+".png",fullPage:true});
+   assert.deepEqual(errors,[]);
+   console.log(width,"passed",await page.innerText("#summary"));
+   await page.close();
+  }
+ } finally {await browser.close()}
+})().catch(err=>{console.error(err);process.exitCode=1});

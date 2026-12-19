@@ -1,5 +1,11 @@
 # Wintrader
 
+Launch **Preview Forecast Studio.cmd** on Windows. Open [Forecast Studio](http://127.0.0.1:8796/studio)
+for live scorecards, price-range replay, movement research, market scanning,
+portfolio stress tests and local alerts. See [Studio operations and evaluation](docs/STUDIO.md).
+This branch is separate from the installed recorder. Preview uses the desktop
+snapshot and never starts a recorder. The installed shortcut still opens the original app.
+
 [Live five-horizon site, launch instructions and replay results](docs/PULSE.md).
 
 
@@ -10,12 +16,13 @@ Design and data-flow diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Status: v1.0
 
-- **Served:** five calibrated forecasts (BTC 1h and 4h, SOL 1h and 4h, JUP 1h). Each has
+- **Registry:** four champions at the December 19 review (BTC 4h, SOL 1h and 4h,
+  JUP 1h). BTC 1h rolled back. Check the current aliases with `wintrader models`. Each has
   a card with its version, feature-set hash, data range and gate results:
   [docs/model_cards/MODEL_CARD.md](docs/model_cards/MODEL_CARD.md).
 - **No trading edge.** No model beats the baselines after costs. Every served forecast
   says so in the API, the CLI and the dashboard.
-- **Research:** 1,497 trials so far, all logged in
+- **Research:** 1,500 trials including prospective comparisons, logged in
   [docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md). Single-asset direction tuning is closed
   and blocked by `research.allow_single_asset_direction_tuning: false`. Append every
   new experiment and its trial count to that log.

@@ -123,6 +123,11 @@ def test_missed_bars_follow_each_horizons_own_grid():
 class _Bundle:
     base_p_up, version, approved, features = 0.5, 1, True, ["f"]
 
+    class model:
+        @staticmethod
+        def used_input_mask():
+            return [True]
+
     def predict(self, x):
         return pd.DataFrame({"p_up": 0.55, "q10": -0.01, "q50": 0.0, "q90": 0.01, "vol": 0.01},
                             index=x.index)
@@ -138,10 +143,17 @@ def test_downtime_is_logged_as_missed_and_never_forecast_afterwards(c, sent, mon
     k = 590
     state = {"n": k}
 
-    def latest(cfg, store, symbol):
-        return x.iloc[:state["n"]], full.truncated(state["n"])
+    from wintrader.features.registry import FeatureRegistry, FeatureSpec
 
-    monkeypatch.setattr(service, "latest_features", latest)
+    specs = FeatureRegistry()
+    specs.register(FeatureSpec("f", "synthetic", "1h", 1, "ohlcv"))
+
+    def latest(cfg, store, symbol):
+        return x.iloc[:state["n"]], full.truncated(state["n"]), specs
+
+    monkeypatch.setattr(service, "_feature_snapshot", latest)
+    monkeypatch.setattr(service, "forecast_time",
+                        lambda: x.index[state["n"] - 1] + pd.Timedelta(hours=1))
     monkeypatch.setattr(service.registry, "load",
                         lambda cfg, s, h, role: _Bundle() if role == "champion" else None)
     monkeypatch.setattr(ops, "ping", lambda cfg: False)
@@ -240,7 +252,13 @@ def test_backup_restores_byte_for_byte_into_an_empty_folder(c, tmp_path):
     root, target = tmp_path / "live", tmp_path / "restored"
     root.mkdir()
     db = _state(root)
-    archive = backup.create_backup(c, T0, root=root)
+    with sqlite3.connect(root / "data/pulse.sqlite") as ledger:
+        ledger.execute("PRAGMA journal_mode=WAL")
+        ledger.execute("CREATE TABLE calls(n INTEGER)")
+        ledger.execute("INSERT INTO calls VALUES(42)")
+        ledger.commit()
+        archive = backup.create_backup(c, T0, root=root)
+    ledger.close()
     db.close()
     assert archive.name == "wintrader-20261201T100000Z.tar.gz"
     assert archive.with_suffix(".sha256").exists() and not list(archive.parent.glob("*.partial"))
@@ -248,6 +266,9 @@ def test_backup_restores_byte_for_byte_into_an_empty_folder(c, tmp_path):
     assert backup.restore(archive, target) == ["data", "mlflow.db", "results"]
     for rel in ("data/ohlcv/bars.parquet", "results/holdout_access.log"):
         assert (target / rel).read_bytes() == (root / rel).read_bytes()
+    with sqlite3.connect(target / "data/pulse.sqlite") as ledger:
+        assert ledger.execute("SELECT n FROM calls").fetchone() == (42,)
+    ledger.close()
     restored = sqlite3.connect(target / "mlflow.db")
     assert restored.execute("select name, version from models").fetchall() == [
         ("wintrader-BTC-USDT-1h", 3)]

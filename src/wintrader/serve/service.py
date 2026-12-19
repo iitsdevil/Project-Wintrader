@@ -168,9 +168,9 @@ def predict_symbol(
                 continue
             used = checked.latest[bundle.features]
             top_features = [
-                {**item, "value": item["value"] if isfinite(item["value"]) else None}
+                {**item, "value": item["value"] if isfinite(float(item["value"])) else None}
                 for item in bundle.contributions(checked.latest, cfg.production.top_features)
-                if isfinite(item["contribution"])
+                if isfinite(float(item["contribution"]))
             ]
             values: dict[str, Any] = {
                 **{k: float(v) for k, v in row.items()},

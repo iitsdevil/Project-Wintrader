@@ -5,6 +5,7 @@ Served by the API (``wintrader serve``) at http://localhost:8000/.
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from wintrader import evidence, news, pulse
+from wintrader import evidence, news, pulse, studio
 from wintrader.config import AppConfig
 from wintrader.store.base import Store
 from wintrader.web import listing, plain, summary
@@ -52,6 +53,35 @@ def mount(app: FastAPI, cfg: AppConfig, store: Store,
     @app.get("/", include_in_schema=False)
     def page() -> FileResponse:
         return FileResponse(STATIC / "index.html")
+
+    @app.get("/studio", include_in_schema=False)
+    def research_page() -> FileResponse:
+        return FileResponse(STATIC / "studio.html", headers={"Cache-Control":"no-cache"})
+
+    @app.get("/api/studio/{horizon}")
+    def research_data(horizon: str, days: int = Query(7, ge=1, le=30)) -> dict[str, Any]:
+        if horizon not in pulse.STEPS:
+            raise HTTPException(422, "Unsupported horizon")
+        snapshot = getattr(app.state, "studio_snapshot", None)
+        report = studio.report(cfg.data.data_dir / "pulse.sqlite",
+                               [summary.exchange_pair(s) for s in cfg.data.symbols],
+                               horizon, snapshot or int(time.time()), days)
+        report["preview"] = snapshot is not None
+        try:
+            items = news.read(cfg).sort_values("first_seen", ascending=False).head(60)
+            report["events"] = [
+                dict(title=r.title, at=max(r.published, r.first_seen).timestamp(),
+                     coins=r.coins.split(","))
+                for r in items.itertuples() if isinstance(r.coins, str)
+            ]
+        except (OSError, ValueError, KeyError, AttributeError):
+            report["events"] = []
+        return report
+
+    @app.post("/api/studio/topic")
+    def question(body: dict[str, str]) -> dict[str, str]:
+        from wintrader.web.questions import topic
+        return {"topic": topic(body.get("question", "")[:500])}
 
     @app.get("/api/coins")
     def coins() -> list[dict[str, str]]:

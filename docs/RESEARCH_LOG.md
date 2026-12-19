@@ -6,7 +6,7 @@ trial count.** The count matters: the Deflated Sharpe Ratio discounts a result b
 number of variants tried, so an unlogged trial makes every later result look better
 than it is.
 
-- **Trials so far: 1,497.**
+- **Trials so far: 1,500 including three prospective range comparisons.**
 - **Best Deflated Sharpe Ratio so far: 0.01** (the gate is 0.5).
 - **Status: single-asset direction tuning is closed** (see "Conclusion").
 
@@ -659,3 +659,26 @@ or tuned.
   after costs. When even the good result is a loss, it says so. It shows size, not direction,
   and the site stays on Wait. `tests/test_plain.py` fails if these numbers stop supporting
   the words on the page.
+
+## 2026-12-19 · Forecast Studio, prospective monitoring
+
+Research only. No change to the trading policy or to the historical single-asset
+direction study. Three new non-trading range comparisons (15m, 1h, 4h), bringing
+the combined count from 1,497 to 1,500. Neither the closed vote strategy nor
+the locked period is reopened. The ledger records first issues only.
+
+For BTC, SOL and JUP compare adaptive-1 to studio-1, correcting each endpoint by
+the corresponding 10th or 90th percentile of realized endpoint errors divided
+by original width. Use the most recent 240 settled positive-width timely ranges,
+minimum 60, cap each adjustment at 20% of the current width. Use only results
+known at issue. Evaluate once over 12 full UTC weeks from 2027-01-04 to
+2027-03-29 exclusive. Use matched issues within ten seconds and exact targets.
+Require at least 75% paired slots per coin, at least 2% reduction in average
+interval loss and a positive 99% lower bound on improvement from 10,000
+paired UTC-week resamples jointly across coins. Require each coin to cover
+75–85%, with neither tail worsening by over two percentage points. No automatic
+promotion. A failure or insufficient data retains adaptive-1.
+
+Five-bin move and touch rates are descriptive references from the preceding
+721 returns, not tuned strategies or additional selected candidates. Report
+their proper scores separately. No inferences from an in-progress sample.
