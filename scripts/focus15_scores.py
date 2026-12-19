@@ -163,6 +163,8 @@ def publish(d):
                     "focus",
                     "focus_standard",
                     "focus_wide",
+                    "per_coin",
+                    "per_coin_wide",
                     "multi",
                     "symmetric",
                     "confident",

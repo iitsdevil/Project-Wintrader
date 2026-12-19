@@ -18,7 +18,7 @@ const assert=require("node:assert/strict");
    await page.locator("#past-move").press("Home");
    await page.waitForSelector("#focus-results tr");
    assert.equal(await page.locator("#focus-results tr").count(),4);
-   assert.match(await page.innerText("#focus-example"),/Focused 15m/);
+   assert.match(await page.innerText("#focus-example"),/Focused 15m.*Per coin.*Shared cutoff/);
    await page.selectOption("#focus-policy","wide");
    assert.match(await page.innerText("#focus-results"),/Earlier watches/);
    await page.selectOption("#focus-policy","top20");

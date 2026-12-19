@@ -70,6 +70,7 @@ def test_replay_and_thresholds():
         assert s["times"] == old[pair]["times"]
         assert len(s["times"]) == 120
         assert (np.array(s["focus_standard"]) <= s["focus_wide"]).all()
+        assert (np.array(s["per_coin"]) <= s["per_coin_wide"]).all()
         assert (np.array(s["confident"]) <= s["b_standard"]).all()
     for year in [2025, 2026]:
         fit = json.loads((root / f"{year}.json").read_text())
@@ -80,6 +81,9 @@ def test_replay_and_thresholds():
     base = a[a.policy == "original"].iloc[0]
     assert (base.n, base.events, base.hits, base.false_alerts) == (117786, 19762, 3777, 4192)
     assert a[a.policy == "top10"].alerts.round(6).nunique() == 1
+    for name, hits, false_alerts in [("per_coin", 3932, 4153), ("per_coin_wide", 8619, 17609)]:
+        local = a[a.policy == name].iloc[0]
+        assert (local.hits, local.false_alerts) == (hits, false_alerts)
     sides = pd.DataFrame(result["direction"])
     sides = sides[sides.pair == "all"]
     for _, part in sides.groupby("policy"):

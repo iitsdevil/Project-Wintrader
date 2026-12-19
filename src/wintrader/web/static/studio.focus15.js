@@ -13,9 +13,10 @@
     if(!active || !data || report.horizon!=="15m") return;
     const a=data.sample[active.pair], i=+$("past-move").value;
     if(!a.times[i])return;
-    const tier=a.focus_standard[i]?"Standard":a.focus_wide[i]?"Watch":"No alert";
+    const tier=(standard,wide)=>standard[i]?"Standard":wide[i]?"Watch":"No alert";
     const side=p=>p===.5?"even":(p>.5?"upper ":"lower ")+pct(Math.max(p,1-p));
-    text("focus-example","Focused 15m · shared cutoff · "+pct(a.focus[i])+" movement probability · "+tier+
+    text("focus-example","Focused 15m · "+pct(a.focus[i])+" movement probability · Per coin "+
+      tier(a.per_coin,a.per_coin_wide)+" · Shared cutoff "+tier(a.focus_standard,a.focus_wide)+
       ". If outside, symmetric model "+side(a.symmetric[i])+" and multiple widths "+side(a.multi[i])+
       ". Selective direction "+(a.confident[i]?"issued.":"withheld."));
   }

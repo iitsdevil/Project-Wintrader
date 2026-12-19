@@ -10,9 +10,8 @@ from breakout_replay import CUT, PAIRS, YEARS, read
 from breakout_replay import OUT as PRIOR
 from studio_history import bounds
 
-from wintrader import breakout
+from wintrader import breakout, significant
 from wintrader import focus15 as fx
-from wintrader import significant
 
 CACHE = Path("reports/focus15")
 OUT = Path("results/focus15")
