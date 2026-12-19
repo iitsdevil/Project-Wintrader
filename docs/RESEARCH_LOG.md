@@ -6,7 +6,7 @@ trial count.** The count matters: the Deflated Sharpe Ratio discounts a result b
 number of variants tried, so an unlogged trial makes every later result look better
 than it is.
 
-- **Trials so far: 1,560 including three prospective range comparisons.**
+- **Trials so far: 1,562 including three prospective range comparisons.**
 - **Best Deflated Sharpe Ratio so far: 0.01** (the gate is 0.5).
 - **Status: single-asset direction tuning is closed** (see "Conclusion").
 
@@ -824,3 +824,24 @@ result, evaluate the same focused scores under the original per-coin
 calibration P90 rule and the original P80 rolling watch rule. Count two
 additional comparisons, bringing the total to 1,560. Preserve the first
 results and compare on every original observation. No threshold search.
+
+### Prospective 15m per-coin detector
+
+Two frozen comparisons bring the count to 1,562. Start on the first UTC
+quarter-hour after local registration and collect for 56 days. Each coin
+counts once per slot. Keep BTC, SOL and JUP together. No retrospective
+issuance, no target leaks, no live settings, promotion or notifications.
+
+- Predict absolute next-close movement of at least 0.5%. Compare focused
+  P90 with Surge-1 P90 per coin. Compare focused P90 plus P80 watches with
+  the existing Surge-1 standard plus previous blend P80 watches. Keep the
+  saved 2026 models and calibration levels fixed, including across January.
+  The earlier 1,344 scores set watch cutoffs. Never use the current score.
+- Score only matched forecasts issued within 10 seconds and resolve at
+  the exact next 15-minute close. Warm-up uses only post-lock minutes.
+  Monitor hit and false-alarm counts, recall, precision, accuracy, false
+  positive rate, Brier and missed slots. Show individual coins and total.
+  Extra baseline rows are descriptive. No tuning on interim scores.
+- Assess whether recall increases without extra false alarms on the joint
+  sample and inspect trade-offs on each coin. Treat results as preliminary
+  until the fixed window ends. Retain the current models throughout.

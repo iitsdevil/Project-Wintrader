@@ -15,7 +15,7 @@ def main():
     sys.path.insert(0, str(ROOT / "src"))
     import uvicorn
     from fastapi import FastAPI, Request
-    from fastapi.responses import PlainTextResponse, RedirectResponse
+    from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 
     from wintrader.config import load_config
     from wintrader.serve.api import create_app
@@ -31,6 +31,13 @@ def main():
         path = request.url.path
         if path == "/":
             return RedirectResponse("/studio")
+        if path == "/forward-15m" and request.method in ("GET", "HEAD"):
+            report = ROOT / "reports/focus15-forward/index.html"
+            if report.is_file() and report.resolve() == report:
+                return HTMLResponse(
+                    report.read_text(encoding="utf8"), headers={"Cache-Control": "no-store"}
+                )
+            return PlainTextResponse("No desktop trial has been started yet.", status_code=404)
         if path == "/studio" or path.startswith(("/static/studio.", "/api/studio/")):
             return await call_next(request)
         return PlainTextResponse("Snapshot preview only", status_code=404)

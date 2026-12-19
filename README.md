@@ -1,5 +1,8 @@
 # Wintrader
 
+Open **15m Forward Test.cmd** for the [desktop-only forward trial](docs/FOCUS_15M_FORWARD.md).
+Its independent scorecard tracks fresh forecasts, accuracy and false alarms.
+
 Launch **Preview Forecast Studio.cmd** on Windows. Open [Forecast Studio](http://127.0.0.1:8796/studio)
 for live scorecards, price-range replay, movement research, market scanning,
 portfolio stress tests and local alerts. See [Studio operations and evaluation](docs/STUDIO.md).
@@ -22,7 +25,7 @@ Design and data-flow diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   [docs/model_cards/MODEL_CARD.md](docs/model_cards/MODEL_CARD.md).
 - **No trading edge.** No model beats the baselines after costs. Every served forecast
   says so in the API, the CLI and the dashboard.
-- **Research:** 1,560 trials including prospective comparisons, logged in
+- **Research:** 1,562 trials including prospective comparisons, logged in
   [docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md). Single-asset direction tuning is closed
   and blocked by `research.allow_single_asset_direction_tuning: false`. Append every
   new experiment and its trial count to that log.

@@ -1,5 +1,10 @@
 // Fixed 15m development replay, never a current call.
 (() => {
+  if (location.port==="8796") {
+    fetch("/forward-15m",{method:"HEAD",cache:"no-store"}).then(response=>{
+      $("forward-15m").hidden=!response.ok;
+    }).catch(()=>{});
+  }
   const names={surge:"Surge-1",blend:"Previous blend",boost:"Intrabar",focus:"Focused",
     tree:"New tree",even:"Even odds",reverse:"Reversal",pulse:"Pulse",move_side:"Moves-2",
     surge_side:"Surge-1",side:"Previous direction",symmetric:"Symmetric",multi:"Multiple widths"};
