@@ -1,5 +1,9 @@
 # Forecast Studio
 
+The [historical comparison](STUDIO_BACKTEST.md) found that the experimental
+range adjustment missed more closes than adaptive-1. Keep the published
+range as the reference. No Studio model was promoted.
+
 Double-click **Preview Forecast Studio.cmd** for the [desktop preview](http://127.0.0.1:8796/studio).
 It reads a snapshot using the database file timestamp. New shadow records require
 a future deployment. The existing site on 8792 remains separate.

@@ -682,3 +682,34 @@ promotion. A failure or insufficient data retains adaptive-1.
 Five-bin move and touch rates are descriptive references from the preceding
 721 returns, not tuned strategies or additional selected candidates. Report
 their proper scores separately. No inferences from an in-progress sample.
+
+## 2026-12-19 · Desktop historical replay (specified before scoring)
+
+Compare the existing Studio algorithms without tuning. Zero new strategy trials,
+total 1,500. This is development evidence only, independent of the future trial.
+Use local spot minutes for BTC, SOL and JUP. Score next candles from July 1,
+2024 through February 13, 2026 UTC, with earlier data for warm-up. No downloads,
+holdout scoring, live writes or promotion. Exclude gaps and unformed windows.
+
+- Replay Studio endpoint adjustments vs adaptive-1 on 15m, 1h and 4h. Also
+  reproduce the older Pulse ranges. Reuse the prospective 2% loss reduction,
+  positive one-sided 99% lower bound, coverage, tail and completeness checks.
+- Compare both touch probabilities on published bands against trailing observed
+  touch frequencies (up to 721, at least 60 past eligible calls).
+- All five horizons. Score native Studio five-bin forecasts against a trailing
+  distribution of realized adaptive classes (360 observations, Jeffreys prior
+  as in moves-2). For a separate fixed-target control, re-bin the same 721
+  historical returns at ±0.5% and compare to unmodified moves-2. Report hit
+  rates and Brier loss. A smaller loss is better. Pulse up vs non-up is
+  unchanged. Report its hit rate and always non-up rate on identical rows.
+- Pair by origin, aggregate by coin and timeframe, resample whole UTC weeks
+  jointly across coins (10,000 draws). Treat non-range comparisons as descriptive.
+
+**Historical result.** Retain adaptive-1. The Studio adjustment increased
+interval loss by 0.93%, 0.84% and 0.79% on 15m, 1h and 4h respectively.
+No range passed. Native five-bin and touch losses increased against their
+rolling references. Fixed-target accuracy differences vs moves-2 were
+inconclusive. Pulse direction is identical. See the [full comparison](STUDIO_BACKTEST.md)
+and [replay](../scripts/studio_history.py). The first attempt stopped on UTC
+parsing before scoring. The archival cross-check uses the original three-decimal
+rounding of per-coin adaptive coverage. Forecast settings stayed fixed.
