@@ -1,5 +1,8 @@
 # Wintrader
 
+[Live five-horizon site, launch instructions and replay results](docs/PULSE.md).
+
+
 Probabilistic crypto forecasting: P(up), return quantiles (q10/q50/q90), volatility and a
 regime/confidence label per asset and horizon (1h, 4h, 1d, 1w).
 
@@ -12,10 +15,13 @@ Design and data-flow diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   [docs/model_cards/MODEL_CARD.md](docs/model_cards/MODEL_CARD.md).
 - **No trading edge.** No model beats the baselines after costs. Every served forecast
   says so in the API, the CLI and the dashboard.
-- **Research:** 789 trials so far, all logged in
+- **Research:** 1,497 trials so far, all logged in
   [docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md). Single-asset direction tuning is closed
   and blocked by `research.allow_single_asset_direction_tuning: false`. Append every
   new experiment and its trial count to that log.
+- **Live record:** every served forecast goes into an immutable ledger and its outcome
+  is recorded once the horizon has passed; a weekly report compares live results with
+  the backtest. See "Live ledger, weekly report and risk tool".
 - **Final-test holdout** (2026-02-14 to 2026-11-15): locked, never evaluated.
 - **CI:** ruff, mypy and the test suite run on every push (`.github/workflows/ci.yml`).
 
@@ -141,18 +147,57 @@ Models then live in `mlflow.db` + `mlartifacts/` next to the project.
 powershell -File scripts\install_scheduler_task.ps1
 ```
 
-This registers a per-user task, "Wintrader Scheduler", that starts
-`scripts\run_scheduler.cmd` at logon. The launcher runs `wintrader schedule` and
-restarts it a minute after any exit; the application log is `logs\wintrader.log`
-(rotated, five files of 5 MB). The task shows a console window, and closing that
-window stops the scheduler: this is a stopgap until the Docker stack runs on an
-always-on machine. Nothing
-runs while the PC is asleep or off: price bars are back-filled on the next cycle,
-but open interest and long/short ratio older than 30 days are lost. Run only one
-scheduler at a time. Remove the task with
+This registers a per-user task, "Wintrader Scheduler", that runs `wintrader schedule`
+at logon and checks every 15 minutes: if the scheduler is not running (crash, closed
+window, the PC woke from sleep) it is started again. The application log is
+`logs\wintrader.log` (rotated, five files of 5 MB).
+
+How it runs depends on the Python the `.venv` is built on, and the script picks the
+mode itself:
+
+- **python.org Python: no window.** It runs `pythonw.exe` in the background.
+- **Microsoft Store Python: a console window.** The Store Python cannot be started from
+  Task Scheduler without one. Closing the window stops the scheduler until the next
+  15-minute check.
+
+To move to the windowless mode, install Python 3.11 from python.org (per-user is
+enough), rebuild the environment on it, then run the install script again:
+
+```bash
+%LOCALAPPDATA%\Programs\Python\Python311\python.exe -m venv .venv
+```
+
+```bash
+.venv\Scripts\python -m pip install -e ".[dev,research,serve,dashboard]"
+```
+
+Nothing runs while the PC is asleep or off: price bars are back-filled on the next
+cycle and the missed forecasts are logged as missing; open interest and long/short
+ratio older than 30 days are lost. Run only one scheduler at a time. Pause it with
+`Disable-ScheduledTask -TaskName "Wintrader Scheduler"`; remove it with
 `Unregister-ScheduledTask -TaskName "Wintrader Scheduler"`.
 
-### Dashboard
+### Website (live chart and forecasts)
+
+```bash
+.venv\Scripts\python -m wintrader serve
+```
+
+Then open http://localhost:8000. Pick a coin at the top; the page shows:
+
+- **Live price and chart.** Taken straight from Binance's public spot price stream in
+  your browser (no API key, no account). Candles of 1 minute to 1 day; the dashed lines
+  are the forecast range of the period you pick.
+- **One card per period (1 hour, 4 hours, 24 hours, 7 days).** The chance the price
+  ends up or down, a one-line verdict ("Slight lean up"), the range the price should
+  end in 8 times out of 10, the inputs that moved the forecast most, and the model's
+  live track record. Models that failed their quality checks are marked experimental.
+
+Forecasts refresh every minute from the forecast log, so they are only as current as
+the scheduler: if it is off, the page says the forecasts are paused. The site never
+places trades and is not advice.
+
+### Dashboard (detailed views)
 
 ```bash
 .venv\Scripts\python -m wintrader dashboard
@@ -199,6 +244,34 @@ run. `GET /models` lists every registered version.
 - Gate validation uses development data only while the final-test holdout is locked.
   The production fit uses all data and is recorded in `results/holdout_access.log`.
   Live monitoring scores only predictions made after `evaluation.holdout_end`.
+
+### Live ledger, weekly report and risk tool
+
+- **Ledger.** A forecast is written when it is issued (decision time, model version,
+  a hash of the exact inputs, P(up), quantiles, volatility) and never changed. When
+  its horizon has passed, the outcome (realised return, direction, volatility, both
+  prices, and the naive volatility forecast as it stood then) is written once to a
+  separate `outcomes/...` dataset. Later price revisions do not alter it. Forecasts
+  that were never made are in `missed/...`.
+- **Weekly live report.** Monday 08:30 UTC, or on demand:
+
+```bash
+.venv\Scripts\python -m wintrader live-report
+```
+
+  It writes `reports/live/latest.html` (and a dated copy) and sends a summary plus the
+  file to Telegram/Discord: forecasts made, live Brier score next to the backtest, a
+  calibration curve, q10-q90 coverage and the volatility forecast's error against
+  trailing volatility. A model is **flagged** when a live metric falls outside the
+  central 95% of the same metric over same-length windows of its walk-forward
+  backtest. Nothing is judged below 30 independent forecasts.
+- **Risk tool.** `GET /risk/{symbol}?horizon=4h&account=10000&risk_pct=1&stop_mult=2&target_vol=0.3`
+  and the dashboard's "Risk sizing" tab: forecast volatility, the 10%-90% range, a
+  stop distance (a multiple of forecast volatility) and two position sizes, one for a
+  fixed account risk and one for a volatility target. **It is a risk-sizing aid, not
+  a trade signal:** it never reports direction, and it only uses models that passed
+  the forecast-quality gates. In the walk-forward study, sizing BTC by forecast
+  volatility cut drawdowns but lowered the Sharpe ratio (`docs/RESEARCH_LOG.md`).
 
 ### Alerts
 

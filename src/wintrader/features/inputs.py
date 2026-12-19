@@ -47,30 +47,42 @@ class FeatureInputs:
         )
 
 
-def load_feature_inputs(store: Store, cfg: AppConfig, symbol: str) -> FeatureInputs:
+def observed_close(bars: pd.DataFrame) -> pd.Series:
+    """Exclude the synthetic flat substitutes used to keep a regular price grid."""
+    close = bars["close"]
+    if "is_gap" in bars:
+        return close.where(bars["is_gap"].eq(False))
+    return close
+
+
+def load_feature_inputs(
+    store: Store, cfg: AppConfig, symbol: str, *, available_before: pd.Timestamp | None = None,
+) -> FeatureInputs:
     """Read every dataset the configured feature groups can use. Missing optional
     datasets are skipped; the matching features are then simply absent."""
     d, f = cfg.data, cfg.features
     tf = d.base_timeframe
+    limits = {} if available_before is None else {"available_before": available_before}
 
     def bars(exchange: str, sym: str) -> pd.DataFrame | None:
         try:
-            return load_ohlcv(store, exchange, sym, tf)
+            return load_ohlcv(store, exchange, sym, tf, **limits)
         except FileNotFoundError:
             return None
 
     def stored(source: str, name: str, entity: str) -> pd.DataFrame | None:
         try:
-            return store.read(dataset_id("series", source, name, entity))
+            return store.read(dataset_id("series", source, name, entity), **limits)
         except FileNotFoundError:
             return None
 
-    ohlcv = load_ohlcv(store, d.exchange, symbol, tf)
+    ohlcv = load_ohlcv(store, d.exchange, symbol, tf, **limits)
     series: dict[str, pd.DataFrame] = {}
     for name in ("funding_rate", "open_interest", "long_short_ratio"):
         series[name] = stored(f.derivatives.exchange, name, symbol)
     series["taker_flow"] = stored(f.orderflow.exchange, "taker_flow", symbol)
     series["perp_taker_flow"] = stored(f.orderflow.perp_exchange, "taker_flow", symbol)
+    series["crypto_news_sample"] = stored("gdelt", "crypto_news_sample", "GLOBAL")
     for spec in f.external.series:
         series[spec.name] = stored(spec.source, spec.name, spec.entity)
     for name in f.cross_asset.macro:

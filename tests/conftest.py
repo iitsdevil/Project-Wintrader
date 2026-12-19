@@ -70,6 +70,12 @@ def make_inputs(n: int = 4500, seed: int = 0) -> FeatureInputs:
             "trades": np.round(rng.lognormal(7, 0.5, n)) + 1,
             "taker_buy_base": volume * rng.uniform(0.3, 0.7, n),
             "taker_buy_quote": volume * bars["close"].to_numpy() * 0.5}, H)
+    news_share = rng.uniform(0.005, 0.03, len(days))
+    series["crypto_news_sample"] = _stored(
+        days + pd.Timedelta(hours=15, minutes=45),
+        {"news_all": np.full(len(days), 2000.0), "news_crypto": news_share * 2000,
+         "news_crypto_tone": rng.normal(-1, 1, len(days)), "news_crypto_share": news_share},
+        pd.Timedelta(minutes=30))
     for name in ("sp500", "nasdaq", "dxy", "gold", "us10y", "vix"):
         series[name] = _stored(sessions, {name: walk(len(sessions), 0.01, 100.0)}, D)
     return FeatureInputs(
@@ -93,10 +99,14 @@ def cfg(tmp_path_factory) -> AppConfig:
     # Exercise the open-interest and order-flow code paths in tests even where they
     # are off by default, so the leakage tests cover them.
     deriv = base.features.derivatives.model_copy(update={"use_open_interest": True})
-    groups = list(dict.fromkeys([*base.features.groups, "orderflow"]))
+    groups = list(dict.fromkeys([*base.features.groups, "orderflow", "news"]))
     return base.model_copy(update={
         "features": base.features.model_copy(update={"derivatives": deriv, "groups": groups}),
         "ops": ops, "monitoring": monitoring,
+        "news": base.news.model_copy(update={"store": scratch / "headlines.parquet"}),
+        # the audit log of the test run is not the project's audit log
+        "evaluation": base.evaluation.model_copy(
+            update={"holdout_log": scratch / "holdout_access.log"}),
         # the archived studies are still tested; production keeps them blocked
         "research": base.research.model_copy(
             update={"allow_single_asset_direction_tuning": True}),

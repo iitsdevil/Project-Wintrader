@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wintrader</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">Wintrader</div>
+  <nav id="coins" class="coins" aria-label="Coin"></nav>
+  <div class="find">
+    <input id="coin-search" type="search" placeholder="Search any coin" autocomplete="off" spellcheck="false"
+      role="combobox" aria-label="Search any Binance coin" aria-expanded="false" aria-controls="coin-results" aria-autocomplete="list">
+    <ul id="coin-results" role="listbox" aria-label="Coins" hidden></ul>
+  </div>
+  <div id="mode" class="seg" role="group" aria-label="Level of detail"></div>
+  <div id="conn" class="conn" title="Live price connection"><span class="dot"></span><span class="txt">Connecting</span></div>
+</header>
+
+<main>
+  <section class="hero">
+    <div>
+      <div id="pair" class="pair">—</div>
+      <div class="price-row">
+        <span id="price" class="price">—</span>
+        <span id="change" class="change">—</span>
+      </div>
+      <div class="sub">Binance spot · USDT · local time</div>
+    </div>
+  </section>
+
+  <section id="plain" class="plain-only" aria-live="polite">
+    <div id="plain-signal"></div>
+    <p id="untested" class="notice extra-only"><strong>This coin has not been tested.</strong> You get its live price, chart and checks. The likely price range and the loss calculator only work for BTC, SOL and JUP, because those are the coins we tested.</p>
+    <div id="plain-cards" class="plain-cards"></div>
+  </section>
+
+  <section class="panel loss plain-only" aria-labelledby="loss-title">
+    <h2 id="loss-title">How much could I lose?</h2>
+    <div class="loss-ask">
+      <label for="loss-amount">If I buy</label>
+      <span class="amount">$<input id="loss-amount" type="number" inputmode="decimal" min="1" max="1000000" step="any" aria-describedby="loss-error"></span>
+      <span>of <b id="loss-coin">this coin</b> now and sell after:</span>
+      <span id="loss-error" class="warn" role="alert"></span>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th scope="col">Time</th><th scope="col">Bad result</th><th scope="col">Good result</th><th scope="col">Worst seen</th></tr></thead>
+      <tbody id="loss-rows"></tbody>
+    </table></div>
+    <p id="loss-tip" class="warn"></p>
+    <p id="loss-note" class="hint"></p>
+    <details><summary>How is this worked out?</summary>
+      <ul>
+        <li>It uses the likely price range from the cards above, counted from the moment you buy.</li>
+        <li>It takes off the cost of buying and selling. Your exchange may charge a different fee, and large orders can cost more.</li>
+        <li>We checked it on old BTC, SOL and JUP prices from July 2024 to February 2026, buying at every single minute. About 80% of results landed between bad and good.</li>
+        <li>The price can dip lower before the time is up. In the past it went below the bad result at some point about 2 in 10 times, and ended there about 1 in 10 times.</li>
+      </ul>
+    </details>
+  </section>
+
+  <details class="panel guide plain-only"><summary>New here? How to read this page</summary>
+      <ol>
+        <li><b>Look at the big box first.</b> It says Buy, Sell or Wait. Wait means do nothing. Waiting costs you nothing.</li>
+        <li><b>Use the likely price range</b> to see how far the price may move. The goal is to be right about 8 times in 10, so expect about 2 misses in 10.</li>
+        <li><b>Check what you could lose</b> before you buy anything. The calculator includes fees.</li>
+        <li><b>Treat "checks point up" as background.</b> It sums up popular indicators. It does not predict the next candle well.</li>
+      </ol>
+      <p class="hint">This tool never places orders and is not financial advice. Prices can fall quickly. Never risk money you can't afford to lose.</p>
+  </details>
+
+  <p class="notice adv"><strong>Wait</strong> · No demonstrated edge after costs. Experimental estimates update at each candle close. The live quote moves between closes.</p>
+  <section class="panel" id="chart-panel">
+    <div class="toolbar">
+      <div class="group" role="group" aria-label="Candle size">
+        <span class="label">Candles</span>
+        <div id="intervals" class="seg"></div>
+      </div>
+      <div class="group adv" role="group" aria-label="Forecast range on chart">
+        <span class="label">Range</span>
+        <div id="overlay" class="seg"></div>
+      </div>
+      <div class="seg"><button type="button" id="latest" title="Jump to the latest candle at the current zoom">Latest →</button></div>
+      <div class="seg"><button type="button" id="expand">Full screen</button></div>
+    </div>
+    <div id="ohlc" class="ohlc" role="group" aria-label="Candle details in USDT">
+      <span>Open <b id="bar-open">—</b></span>
+      <span>High <b id="bar-high">—</b></span>
+      <span>Low <b id="bar-low">—</b></span>
+      <span>Close <b id="bar-close">—</b></span>
+      <b id="bar-change" title="Close minus open and percentage of open">—</b>
+      <span id="bar-time"></span>
+    </div>
+    <div class="adv">
+    <div id="strip" aria-label="Next close estimates"></div>
+    <div id="outlook"></div>
+    <div class="seg study-tools"><div class="seg" id="studies" aria-label="Chart indicators"></div><button id="fvg-toggle">FVG</button></div>
+    <div id="study-latest" class="study-readout" role="group" aria-label="Latest candle indicator values" hidden></div>
+    <div id="study-info" class="hint" hidden></div>
+    </div>
+    <div id="chart" class="chart"><div id="gap-layer" aria-hidden="true"></div><div id="pointer" hidden></div></div>
+    <details class="adv"><summary>How the projected price is calculated</summary>
+      <p class="hint">The arrow compares the estimate with the last closed candle. The target is the next scheduled close, so the live quote may already have passed it. The shaded marker is a forecast, never a traded candle.</p>
+      <p class="hint">We compare RSI, MACD histogram, rolling VWAP distance, band position, prior range, relative volume, momentum, close location and volatility. The nearest 120 earlier setups supply next returns. We cap extremes at the 5th and 95th percentiles and halve the average move toward zero. The range uses the 10th and 90th percentiles of 100 earlier forecast errors scaled by recent volatility and widened to include the estimate. No clear edge means the projected move is within average error or the model failed to beat unchanged prices. The direction comparison skips flat outcomes, flat estimates and flat previous moves for both methods. Reversal predicts the opposite of the previous move. This is a replay within the current window, not a record of issued forecasts. The error check uses the last 100 closed outcomes, each forecast from earlier data only.</p>
+      <p class="hint">Indicator visibility changes the display only. News, order book and separate research scores have no proven combined weight here. No trading signal. The direction probabilities below use a separate price-only model.</p>
+    </details>
+    <p class="hint" id="chart-hint">Loading ranges…</p>
+  </section>
+  <div class="adv">
+  <section class="panel lab" id="regime-panel">
+    <div class="news-head"><h2>Market regime <span>Last completed candles</span></h2>
+      <div class="seg" id="regime-period" aria-label="Regime comparison period"></div>
+    </div>
+    <div id="regime-live"></div>
+    <p class="hint" id="regime-pressure"></p>
+    <div class="seg" id="regime-filter" aria-label="Historical state"></div>
+    <p class="hint" id="regime-description"></p>
+    <div class="scroll"><table>
+      <thead><tr><th>Horizon</th><th>Non-flat</th><th>Previous</th><th>Regime</th><th>Change</th><th>Previous net</th><th>Regime net</th><th>Filtered longs</th><th>Filtered net</th></tr></thead>
+      <tbody id="regime-rows"></tbody>
+    </table></div>
+    <details id="holding-test">
+      <summary>Holding through an uptrend · delayed fills</summary>
+      <p class="hint">All uptrend episodes in the selected period. Compare entering every uptrend with waiting for the first positive previous or regime score. Buy one candle after the signal and exit one candle after the trend ends. Open positions close at data boundaries. Each round trip costs 0.20%. Stress uses 0.30%. Historical simulation only.</p>
+      <div class="scroll"><table><thead><tr><th>Horizon</th><th>Every trend</th><th>Previous</th><th>Regime</th><th>Regime trades</th><th>Win rate</th><th>Stress</th><th>Max drawdown</th></tr></thead><tbody id="holding-rows"></tbody></table></div>
+      <p class="hint">Returns are averages per completed trade. Win rate, stress and drawdown refer to the regime strategy. Drawdown assumes full reinvestment and uses closing prices.</p>
+    </details>
+    <details><summary>How states and profitability are measured</summary>
+      <p class="hint">A trend moves at least 35% of the total distance travelled in 20 bars in one direction. High volatility takes priority when average absolute returns over eight bars are at least 1.8× the preceding 88. Other periods are ranges. Historical liquidation pressure overrides price states when the hourly difference between buy and sell snapshots reaches ten in either direction. This source covers BTC and SOL in Q1 2024 only.</p>
+      <p class="hint">The previous direction score includes FVG corrections and futures inputs where available. The new model adjusts it using earlier errors in similar conditions. The filter requires at least 100 earlier examples and a mean return above costs plus one standard error. Net is the average per simulated one-candle long after 0.20% round-trip costs, including flat outcomes. No entries show a dash. These research results do not trigger orders.</p>
+    </details>
+  </section>
+  <section class="panel lab" id="gap-panel">
+    <div class="news-head"><h2>Fair value gaps <span id="gap-title"></span></h2>
+      <div class="seg"><button id="gap-past" aria-pressed="false">Show last 5 closed zones</button></div>
+    </div>
+    <p class="hint">Nearest three open zones per side from the latest 400 candles. Select a side label to highlight its zone. Green marks bullish gaps, coral marks bearish gaps. The dashed line is halfway through.</p>
+    <div class="scroll"><table><thead><tr><th>Zone</th><th>Confirmed</th><th>Entry edge</th><th>50% level</th><th>Far edge</th><th>Distance</th><th>Filled</th><th>Status</th></tr></thead><tbody id="gap-rows"></tbody></table></div>
+    <p class="hint" id="gap-empty"></p>
+    <div class="news-head"><h3>First retest · next close</h3>
+      <div id="retest-window" class="seg" aria-label="Retest period"></div>
+    </div>
+    <p id="retest-live"></p>
+    <p class="hint" id="retest-context"></p>
+    <div class="scroll"><table><thead><tr><th>Confirmation</th><th>Calls</th><th>Kept</th><th>Flat</th><th>Correct / scored</th><th>Gap direction</th><th>Previous model</th><th>Reversal</th><th>Net / long</th></tr></thead><tbody id="retest-rows"></tbody></table></div>
+    <p class="hint">The first six rows predict up for bullish gaps and down for bearish gaps on the candle after first touch. The adjusted model uses earlier prediction errors for each combination of confirmations. Only the newest gap qualifies for up to 20 bars. Each row compares the same timestamps. Flat outcomes are excluded from accuracy. Simulated longs include flats and subtract 0.20% costs. Small samples are uncertain.</p>
+    <details><summary>What counts as confirmation?</summary>
+      <p class="hint">Sweep uses a wick past the prior five-bar extreme and a close back inside that boundary. Structure uses the most recent close beyond a preceding 20-bar range within the last 20 candles. Higher compares the last completed higher-timeframe close to three closes earlier. Each must support the gap direction. A sweep is a price pattern, not proof of actual stop orders.</p>
+    </details>
+    <h3>What happened within 20 candles?</h3>
+    <p id="gap-period" class="hint"></p>
+    <div class="scroll"><table><thead><tr><th>Setup</th><th>Samples</th><th>Touched</th><th>Halfway</th><th>Full fill</th><th>Close through</th><th>Rebound</th><th>Bars to touch</th></tr></thead><tbody id="gap-stats"></tbody></table></div>
+    <p class="hint">Rebound counts touches that closed back beyond the near edge three bars later. Average wait counts touched zones only. Controls use the same relative distances and widths at randomly sampled earlier times. Overlapping observations can be correlated.</p>
+    <details><summary>Formation, fills and invalidation</summary>
+      <p class="hint">A bullish gap forms when candle three closes with its low above candle one's high. A bearish gap forms when its high is below candle one's low. Later wicks measure penetration. A close through the far edge on the first complete fill invalidates the zone. Status updates on candle close. The replay counts any close through within 20 bars, even after a fill. Zones are possible areas of interest, never guaranteed targets.</p>
+    </details>
+  </section>
+  <section class="panel lab" id="watch-panel">
+    <div class="news-head">
+      <h2>Strong move watch <span>±0.5% by next close</span></h2>
+      <div class="seg" id="watch-window" aria-label="Watch evaluation period"></div>
+    </div>
+    <p class="hint">A watch flags elevated movement risk in either direction. Each threshold comes from the top 10% of model scores in an earlier calibration period. This model runs separately from the blend below.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Horizon</th><th>Live status</th><th>Score / cutoff</th><th>Alerts / bars</th><th>Usual rate</th><th>After alert</th><th>False alerts</th><th>Moves caught</th><th>Size + side</th></tr></thead>
+      <tbody id="watch-rows"></tbody>
+    </table></div>
+    <p id="watch-note" class="hint"></p>
+      <details id="edge-test">
+        <summary>Profitability test · how much did costs change the result?</summary>
+        <p class="hint">Simulated longs from one close to the next. Compare every positive direction score with a filter based on past breakout behavior and volatility. The filter requires 100 earlier examples and estimated returns above 0.20% after an uncertainty allowance. A dash means no entries.</p>
+        <div class="seg" id="edge-cost" aria-label="Round trip costs"></div>
+        <div class="scroll"><table>
+          <thead><tr><th>Horizon</th><th>All longs</th><th>Gross / long</th><th>Net / long</th><th>Filtered longs</th><th>Filtered net / long</th><th>Worst drawdown at 0.20%</th></tr></thead>
+          <tbody id="edge-rows"></tbody>
+        </table></div>
+        <p class="hint" id="edge-note"></p>
+      </details>
+      <details id="direction-test">
+        <summary>Direction test · same alerts, two models</summary>
+        <p class="hint">Which way did the next candle close? Any change counts. Flat closes are excluded. The original watch and the new direction model use the same alert times. Reversal predicts the opposite of the last move. The selective test requires a stronger signal and skips some alerts.</p>
+        <div class="seg" id="direction-scope" aria-label="Direction sample"></div>
+        <div class="scroll"><table>
+          <thead><tr><th>Horizon</th><th>Used / alerts</th><th>Flat</th><th>Original</th><th>Direction</th><th>Change</th><th>Reversal</th><th>Right + ≥0.5%</th><th>Net / long</th></tr></thead>
+          <tbody id="direction-rows"></tbody>
+        </table></div>
+        <p class="hint">Change is in percentage points. Right + ≥0.5% includes flat closes in the denominator. Net per simulated long assumes 0.20% costs. Historical research only. Small samples can be misleading.</p>
+      </details>
+    <p class="hint">Usual rate covers all eligible bars. After alert shows how often the move happened. Moves caught measures the share of all qualifying moves flagged in advance. Size + side requires the move and its direction to match, out of every alert.</p>
+  </section>
+  <section class="panel lab" id="move-panel">
+    <div class="news-head">
+      <h2>Next close · ±0.5% moves</h2>
+      <div id="move-window" class="seg" aria-label="Move score window"></div>
+    </div>
+    <p class="hint">Experimental blend · Down and up require a move of at least 0.5% from the reference close. Sideways includes smaller changes. Net mean subtracts 0.20% estimated costs from a hypothetical long.</p>
+    <div class="scroll"><table><thead><tr><th>Horizon</th><th>Market</th><th>Down</th><th>Sideways</th><th>Up</th><th title="Smoothed frequency of closes outside the preceding 20-bar range">Breakout</th><th>Net mean</th><th>Correct</th><th>Always sideways</th><th id="move-metric">Balanced</th></tr></thead>
+    <tbody id="move-rows"></tbody></table></div>
+    <p id="move-note" class="hint"></p>
+    <p class="hint">Breakout uses the last 360 bars to estimate how often a close crosses the prior 20-bar high or low. Hover a row for the range and model weights.</p>
+  </section>
+  <h2>Will the price go up or down?</h2>
+  <p class="hint">Up means strictly higher than the reference close. Flat counts with down. Each estimate uses 720 past transitions, matched by the previous move and pulled toward 50%. P10–P90 shows historical returns applied to the reference price. Coverage can change.</p>
+  <div id="pulse"></div>
+  <section class="panel lab">
+    <h2>Perpetual futures <span>Binance USD-M · research only</span></h2>
+    <div id="futures-now" class="hint"></div>
+    <p class="hint">Liquidations are observed snapshots from the last hour of local recording. Coverage may be partial, including after a reconnect. No snapshots does not mean no liquidations.</p>
+    <div class="news-head"><h3>Does futures activity improve direction?</h3><div class="seg" id="futures-period"></div></div>
+    <div class="seg" id="futures-model"></div>
+    <p class="hint" id="futures-note"></p>
+    <div class="scroll"><table><thead><tr><th>Next close</th><th>Matched / eligible</th><th>Non-flat</th><th>Base</th><th>With futures</th><th>Change</th><th>Always up</th><th>Net / long</th></tr></thead><tbody id="futures-rows"></tbody></table></div>
+    <p class="hint">Base uses the direction model with FVG adjustments on retests. Both scores use identical non-flat outcomes. Each fit uses the two preceding months. Net assumes immediate spot fills and 0.20% round-trip costs. Substantial overlap between horizons limits inference.</p>
+    <h2>Market depth <span id="book-age"></span></h2>
+    <div id="depth" class="hint">Checking Binance…</div>
+    <div id="book-test" class="hint"></div>
+    <div id="wall-levels"></div>
+    <p class="hint">Largest visible quantity on each side of the top 20. Repeat counts show how often that price led the last three samples within 110 seconds. Orders can disappear between samples.</p>
+    <h3>Do bids and executed buys agree?</h3>
+    <div class="scroll"><table><thead><tr><th>1m sample</th><th>Matched</th><th>Flat</th><th>Scored</th><th>Order book</th><th>Taker flow</th><th>Price model</th><th>Always up</th></tr></thead><tbody id="pressure-rows"></tbody></table></div>
+    <p class="hint">Up to 28 days of local recording. Last book snapshot within 30 seconds before close, matched to trade flow and price calls logged within 10 seconds after close. Scores compare the next close on identical minutes, excluding flat prices and neutral imbalances. The 24h check above includes flat prices as down. No orders are placed.</p>
+    <h2>Forecast replay</h2>
+    <div class="toolbar">
+      <div id="period" class="seg" aria-label="Test period"></div>
+      <div id="method" class="seg" aria-label="Features"></div>
+      <div id="gate" class="seg" aria-label="Minimum direction probability"></div>
+    </div>
+    <p class="hint" id="replay-caption"></p>
+    <div class="scroll"><table><thead><tr><th>Horizon</th><th>Calls</th><th>Coverage</th><th>Correct</th><th>Always flat/down</th><th>Reversal</th><th>Up calls</th><th>Net per long</th></tr></thead><tbody id="stats"></tbody></table></div>
+    <p class="hint">Coverage uses eligible candles. Comparisons use the same calls. Net assumes 20 bp per round trip, immediate fills and one long per up call. A dash means insufficient data. Selective accuracy may mostly reflect flat prices.</p>
+  </section>
+  <section class="panel lab">
+    <h2>After the headlines · last 24 hours</h2>
+    <p class="hint">All market feeds grouped by first observation minute. Returns start at the following close. Typical moves use the same UTC time on up to 28 earlier days. Associations only. Other events can overlap.</p>
+    <div id="events"></div>
+  </section>
+  <details><summary>Scheduled models · separate hourly pipeline</summary>
+  <div id="paused" class="banner hidden"></div>
+  <div id="cards" class="cards"></div></details>
+  </div>
+  <section class="panel news">
+    <div class="news-head">
+      <h2>Market &amp; policy news</h2>
+      <div id="news-scope" class="seg" role="group" aria-label="Which news"></div>
+    </div>
+    <p class="hint">Source timestamps and first observation shown in local time. Headlines are context only. Check the original release.</p>
+    <p class="hint" id="sources"></p>
+    <ul id="news" class="news-list"></ul>
+  </section>
+</main>
+<footer id="disclaimer" class="foot">Experimental decision support only, not financial advice. No orders or guaranteed returns.</footer>
+<script src="/static/studies.js"></script>
+<script src="/static/gaps.js"></script>
+<script src="/static/search.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/simple.js"></script>
+</body>
+</html>

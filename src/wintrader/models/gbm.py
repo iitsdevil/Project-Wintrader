@@ -207,6 +207,15 @@ class HorizonModel:
         self.vol.fit(x_fit, y_fit["vol"], x_cal, y_cal["vol"])
         return self
 
+    def used_input_mask(self) -> np.ndarray:
+        """Input positions used by any fitted forecast head, including missing branches."""
+        models = (self.direction.clf, *self.quantile._models, self.vol._model)
+        if any(model is None for model in models):
+            raise ValueError("forecast input use requested for an unfitted model")
+        masks = [model.booster_.feature_importance(importance_type="split") > 0
+                 for model in models if model is not None]
+        return np.logical_or.reduce(masks)
+
     def predict(self, x: pd.DataFrame) -> pd.DataFrame:
         out = pd.DataFrame(
             self.quantile.predict(x), index=x.index, columns=quantile_columns(self.quantiles)

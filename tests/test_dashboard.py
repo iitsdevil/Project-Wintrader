@@ -198,7 +198,11 @@ def test_the_page_runs_and_labels_everything_as_forecasts_not_advice(deployed, m
     assert "0 of 1 primary configurations beat every baseline after costs" in text
     assert "1 data feed(s) stale or failing" in text and "40% of features drifted" in text
     assert [t.label for t in at.tabs] == ["Forecasts", "Chart", "Indicators & regime",
-                                          "Live vs backtest", "Features", "Backtest report"]
+                                          "Live vs backtest", "Features", "Backtest report",
+                                          "Risk sizing"]
+    # the risk tab sizes from the approved 1h model and is labelled as an aid, not a signal
+    assert "Suggested stop distance" in text and "account risk" in text
+    assert any("not a trade signal" in i.value for i in at.info)
     assert at.sidebar.selectbox[0].options == [SYMBOL]
 
 
@@ -221,3 +225,78 @@ def test_the_page_survives_an_empty_deployment(deployed, tmp_path, monkeypatch):
     text = _texts(at)
     assert "not advice" in at.warning[0].value
     assert "No backtest report yet" in text and "No monitoring report yet" in text
+
+
+# ----------------------------------------------------------------------- new web site
+
+
+def test_the_site_explains_every_timeframe_in_plain_words(deployed, monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from wintrader.serve.api import create_app
+    from wintrader.web import summary
+
+    c, store, ohlcv = deployed["cfg"], deployed["store"], deployed["ohlcv"]
+    # its own run-status file: no forecast cycle has run for this deployment
+    c = c.model_copy(update={"ops": c.ops.model_copy(update={"status": tmp_path / "s.json"})})
+    client = TestClient(create_app(c, store))
+    page = client.get("/")
+    assert page.status_code == 200 and "Will the price go up or down?" in page.text
+    assert "not financial advice" in page.text
+    for asset in ("/static/app.js", "/static/app.css"):
+        assert client.get(asset).status_code == 200
+    assert client.get("/api/coins").json() == [
+        {"symbol": SYMBOL, "pair": "RNDUSDT", "name": "RND"}]
+
+    from wintrader import ledger
+
+    ledger.record_outcomes(c, store, SYMBOL, ohlcv["close"])  # as every cycle does
+    body = client.get("/api/overview/RND-USDT").json()
+    assert body["pair"] == "RNDUSDT" and body["disclaimer"] == data.DISCLAIMER
+    assert body["forecasts_running"] is False  # no scheduler in this test
+    cards = {h["horizon"]: h for h in body["horizons"]}
+    assert set(cards) == {"1h", "4h", "1d"}
+    one = cards["1h"]
+    assert one["available"] and one["label"] == "Next 1 hour" and one["approved"]
+    assert one["p_up"] + one["p_down"] == pytest.approx(1.0)
+    assert one["direction"] in {"up", "down", "flat"} and one["headline"]
+    assert one["range_low"] < one["range_mid"] < one["range_high"]
+    assert one["price_at_forecast"] == ohlcv["close"].iloc[-1]
+    assert [d["text"] for d in one["drivers"]] == ["f1", "f2"]  # unknown names read as-is
+    assert [d["pushes"] for d in one["drivers"]] == ["up", "down"]
+    track = one["track_record"]
+    assert track["resolved"] > 0 and 0 <= track["right"] <= track["resolved"]
+    four = cards["4h"]
+    assert four["available"] and not four["approved"]  # shown, marked experimental
+    assert cards["1d"]["available"] is False and cards["1d"]["reason"] == "no model registered"
+    assert client.get("/api/overview/NOPE-USDT").status_code == 404
+
+    calls = []
+
+    class Reply:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return [[1700000000000, "1.0", "2.0", "0.5", "1.5", "10", 0, "0", 0, "0", "0", "0"]]
+
+    def fake_get(url, params, timeout):
+        calls.append(params)
+        return Reply()
+
+    monkeypatch.setattr(summary.requests, "get", fake_get)
+    summary._cache.clear()
+    got = client.get("/api/candles/RND-USDT?interval=15m&limit=50").json()
+    assert got == [{"time": 1700000000, "open": 1.0, "high": 2.0, "low": 0.5, "close": 1.5,
+                    "volume": 10.0}]
+    assert calls == [{"symbol": "RNDUSDT", "interval": "15m", "limit": 50}]
+    client.get("/api/candles/RND-USDT?interval=15m&limit=50")
+    assert len(calls) == 1  # served from the short cache
+    assert client.get("/api/candles/RND-USDT?interval=7m").status_code == 422
+
+    def down(url, params, timeout):
+        raise summary.requests.ConnectionError("no route")
+
+    monkeypatch.setattr(summary.requests, "get", down)
+    summary._cache.clear()
+    assert client.get("/api/candles/RND-USDT?interval=1h").status_code == 502

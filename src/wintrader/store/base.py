@@ -81,7 +81,8 @@ class Store(Protocol):
         are left untouched unless ``overwrite`` is set (manual repair only)."""
 
     def read(
-        self, dataset: str, start: pd.Timestamp | None = None, end: pd.Timestamp | None = None
+        self, dataset: str, start: pd.Timestamp | None = None, end: pd.Timestamp | None = None,
+        *, available_before: pd.Timestamp | None = None,
     ) -> pd.DataFrame: ...
 
     def last_event_time(self, dataset: str) -> pd.Timestamp | None: ...

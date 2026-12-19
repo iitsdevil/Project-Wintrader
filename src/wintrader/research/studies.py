@@ -61,6 +61,63 @@ def snr_study(data: DevData, cfg: AppConfig) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+# --- news attention and the volatility forecast ------------------------------------------
+NEWS_VOL_RULE = 8  # cells (of 3 assets x 3 horizons) that must improve, fixed 2026-12-14
+
+
+def news_volatility_study(data: DevData, cfg: AppConfig, horizons: list[str]) -> list[dict]:
+    """The volatility model with every feature, with and without the news group, on
+    identical folds; QLIKE (the standard loss for variance forecasts) per fold.
+
+    The question is only whether news attention helps forecast HOW MUCH the price will
+    move. ``data`` must be built with the news group switched on. Rule fixed before the
+    first run: the group joins the volatility model only if QLIKE is lower in at least
+    ``NEWS_VOL_RULE`` of the 9 asset/horizon cells."""
+    news_cols = data.registry.names(group="news")
+    if not news_cols:
+        raise ValueError("no news features: run research --step news_history first")
+    rest = [c for c in data.x.columns if c not in news_cols]
+    rows = []
+    for horizon in horizons:
+        h = cfg.targets.horizons[horizon]
+        y_vol = horizon_y(data, horizon)["vol"]
+        preds: dict[str, pd.DataFrame] = {}
+        for name, cols in (("without", rest), ("with", list(data.x.columns))):
+            parts = []
+            for i, fold in enumerate(walk_forward_splits(len(data.x), h, cfg.cv)):
+                x = data.x[cols]
+                model = VolModel(cfg.model).fit(x.iloc[fold.fit], y_vol.iloc[fold.fit],
+                                                x.iloc[fold.calib], y_vol.iloc[fold.calib])
+                parts.append(pd.DataFrame(
+                    {"pred": model.predict(x.iloc[fold.test]),
+                     "y": y_vol.iloc[fold.test].to_numpy(), "fold": i},
+                    index=x.index[fold.test]))
+            preds[name] = pd.concat(parts).dropna(subset=["y"])
+
+        def fold_loss(p: pd.DataFrame) -> pd.Series:
+            return p.groupby("fold").apply(
+                lambda g: M.qlike(g["y"].to_numpy(), g["pred"].to_numpy()))
+
+        delta = (fold_loss(preds["with"]) - fold_loss(preds["without"])).dropna()
+        se = float(delta.std() / np.sqrt(len(delta))) if len(delta) > 1 else float("nan")
+        row: dict[str, Any] = {"step": "news_vol", "symbol": data.symbol, "horizon": horizon,
+               "n_oos": len(preds["with"]), "folds": len(delta),
+               "news_features": len(news_cols)}
+        for name, p in preds.items():
+            y, f = p["y"].to_numpy(), p["pred"].to_numpy()
+            row[f"qlike_{name}"] = M.qlike(y, f)
+            row[f"rmse_{name}"] = M.rmse(y, f)
+        row["improved"] = bool(row["qlike_with"] < row["qlike_without"])
+        row["folds_improved"] = float((delta < 0).mean())
+        row["delta_fold_mean"] = float(delta.mean())
+        row["delta_fold_t"] = float(delta.mean() / se) if se and se > 0 else 0.0
+        rows.append(row)
+        log.info("%s %s QLIKE %.4f -> %.4f with news (folds improved %.2f, t=%.2f)",
+                 data.symbol, horizon, row["qlike_without"], row["qlike_with"],
+                 row["folds_improved"], row["delta_fold_t"])
+    return rows
+
+
 # --- step 6: volatility model vs GARCH(1,1) -------------------------------------------
 def garch_params(returns: np.ndarray, scale: float) -> tuple[float, float, float]:
     """Fit a zero-mean GARCH(1,1) by maximum likelihood; (omega, alpha, beta) in the

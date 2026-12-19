@@ -40,12 +40,16 @@ class ParquetStore:
         return added
 
     def read(
-        self, dataset: str, start: pd.Timestamp | None = None, end: pd.Timestamp | None = None
+        self, dataset: str, start: pd.Timestamp | None = None, end: pd.Timestamp | None = None,
+        *, available_before: pd.Timestamp | None = None,
     ) -> pd.DataFrame:
         path = self._path(dataset)
         if not path.exists():
             raise FileNotFoundError(f"dataset {dataset!r} not found - run `wintrader ingest` first")
-        frame = validate_frame(pd.read_parquet(path))
+        filters = [] if available_before is None else [("available_time", "<", available_before)]
+        frame = validate_frame(pd.read_parquet(path, engine="pyarrow", filters=filters or None))
+        if available_before is not None and not frame["available_time"].lt(available_before).all():
+            raise ValueError(f"{dataset}: storage returned a row outside the availability bound")
         return frame.loc[start:end] if start is not None or end is not None else frame
 
     def last_event_time(self, dataset: str) -> pd.Timestamp | None:

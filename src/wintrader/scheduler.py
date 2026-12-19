@@ -5,6 +5,8 @@
     monitor   daily: feed staleness, drift, live vs backtest, rollback, alerts
     retrain   weekly: walk-forward validation, gates, register, promote
     heartbeat daily: one status message
+    live_report weekly: live forecasts against the backtest, saved and sent
+    news      every 10 minutes: new headlines from the RSS feeds (shown on the site)
     backup    nightly: archive of the file-based state
     watchdog  every few minutes: late cycle, full disk, unreachable database
 
@@ -23,11 +25,11 @@ from typing import Any
 
 import pandas as pd
 
-from wintrader import backup, ops, training
+from wintrader import backup, ledger, news, ops, training
 from wintrader.config import AppConfig
 from wintrader.data.ohlcv import timeframe_to_timedelta
 from wintrader.ingest import build_jobs, run_jobs
-from wintrader.monitor import alerts
+from wintrader.monitor import alerts, live_report
 from wintrader.monitor import run as monitor_run
 from wintrader.serve import service
 from wintrader.store import ParquetStore
@@ -62,7 +64,14 @@ def run_cycle(cfg: AppConfig, store: Store, ingest: bool = True) -> list[dict[st
             errors.append(f"{symbol}: {type(exc).__name__}: {str(exc)[:200]}")
     new = [p for p in out if p["logged"]]
     missed = sum(p["missed"] for p in out)
-    detail = {"new_predictions": len(new), "computed": len(out), "missed": missed}
+    outcomes = 0
+    try:
+        outcomes = ledger.record_all(cfg, store)  # forecasts whose horizon has passed
+    except Exception as exc:  # noqa: BLE001 - retried next cycle; forecasts are safe
+        log.exception("recording outcomes failed")
+        errors.append(f"outcomes: {type(exc).__name__}: {str(exc)[:200]}")
+    detail = {"new_predictions": len(new), "computed": len(out), "missed": missed,
+              "outcomes_recorded": outcomes}
     ops.record(cfg, ops.FORECAST, not errors, detail, error="; ".join(errors))
     if errors:
         alerts.send(a, "forecast", "forecast job failed", errors)
@@ -127,6 +136,12 @@ def build_scheduler(cfg: AppConfig, store: Store | None = None, blocking: bool =
     sched.add_job(_guarded("heartbeat", cfg, lambda: ops.heartbeat(cfg, store)),
                   CronTrigger.from_crontab(cfg.scheduler.heartbeat_cron, timezone="UTC"),
                   id="heartbeat", **common)
+    sched.add_job(_guarded("news", cfg, lambda: news.collect(cfg)),
+                  IntervalTrigger(minutes=cfg.news.collect_minutes, timezone="UTC"),
+                  id="news", **common)
+    sched.add_job(_guarded("live_report", cfg, lambda: live_report.run(cfg, store)),
+                  CronTrigger.from_crontab(cfg.scheduler.live_report_cron, timezone="UTC"),
+                  id="live_report", **common)
     sched.add_job(_guarded("backup", cfg, lambda: backup.create_backup(cfg)),
                   CronTrigger.from_crontab(cfg.scheduler.backup_cron, timezone="UTC"),
                   id="backup", **common)

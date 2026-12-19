@@ -22,6 +22,8 @@ is the fitted model; whether the new fit is better is judged live (see monitor.r
 from __future__ import annotations
 
 import logging
+import math
+from numbers import Real
 from pathlib import Path
 from typing import Any
 
@@ -45,10 +47,10 @@ from wintrader.evaluation.engine import (
 )
 from wintrader.features.build import build_feature_matrix
 from wintrader.features.inputs import FeatureInputs, load_feature_inputs
-from wintrader.holdout import development_inputs, holdout_access
+from wintrader.holdout import development_inputs, holdout_access, holdout_start
 from wintrader.models.gbm import HorizonModel
 from wintrader.monitor.drift import build_reference
-from wintrader.pipeline import make_dataset, walk_forward_predictions
+from wintrader.pipeline import make_dataset, observed_fit_rows, walk_forward_predictions
 from wintrader.registry import ModelBundle, register, set_role
 from wintrader.research.common import load_trials
 from wintrader.store.base import Store
@@ -106,6 +108,19 @@ def validate_symbol(inputs: FeatureInputs, cfg: AppConfig, symbol: str) -> dict[
     return out
 
 
+def _invalid_gate_metrics(
+    v: dict[str, Any], numbers: list[str], flags: list[str],
+) -> list[str]:
+    """Missing or malformed evidence must not appear to pass a gate."""
+    invalid = []
+    for key in numbers:
+        value = v.get(key)
+        if not isinstance(value, Real) or isinstance(value, bool) or not math.isfinite(value):
+            invalid.append(key)
+    invalid.extend(key for key in flags if not isinstance(v.get(key), (bool, np.bool_)))
+    return invalid
+
+
 def check_gates(v: dict[str, Any], gates: GateConfig) -> tuple[list[str], list[str]]:
     """Every gate the validation fails, in plain words, as (forecast, trading).
 
@@ -114,34 +129,63 @@ def check_gates(v: dict[str, Any], gates: GateConfig) -> tuple[list[str], list[s
     g, t = gates.forecast, gates.trading
     fails: list[str] = []
     trading: list[str] = []
-    if v["n_effective"] < g.min_effective_samples:
-        fails.append(f"only {v['n_effective']:.0f} effective out-of-sample samples "
-                     f"(need {g.min_effective_samples:.0f})")
-    excess = v["brier"] - v["brier_prior"]
-    if excess > g.max_brier_excess:
-        fails.append(f"Brier {v['brier']:.4f} is not better than the base rate "
-                     f"{v['brier_prior']:.4f}")
-    pin = (v["pinball"] - v["pinball_base"]) / v["pinball_base"]
-    if pin > g.max_pinball_excess:
-        fails.append(f"quantile pinball loss is {pin:+.1%} vs unconditional quantiles")
-    if abs(v["coverage"] - v["coverage_nominal"]) > g.coverage_tolerance:
-        fails.append(f"q10-q90 coverage {v['coverage']:.1%} is outside "
-                     f"{v['coverage_nominal']:.0%} +/- {g.coverage_tolerance:.0%}")
-    if v["ece"] > g.max_ece:
-        fails.append(f"calibration error {v['ece']:.3f} above {g.max_ece}")
-    if g.forbid_leakage_flag and v["suspected_leakage"]:
-        fails.append(f"accuracy {v['acc']:.1%} is implausibly high: suspected leakage")
-    if g.require_vol_beats_naive and not v["vol_beats_naive"]:
-        fails.append("volatility forecast does not beat trailing volatility")
-    if t.require_beats_buy_hold and not v["beats_buy_hold"]:
-        trading.append(f"strategy Sharpe {v['strategy_sharpe']:.2f} / return "
-                       f"{v['strategy_total_return']:+.1%} does not beat buy-and-hold after costs")
-    if t.require_beats_all_baselines and not v["beats_all_baselines"]:
-        trading.append(f"strategy does not beat every naive baseline after costs "
-                       f"(best baseline Sharpe {v['best_baseline_sharpe']:.2f})")
-    if v["dsr"] < t.min_dsr:
-        trading.append(f"Deflated Sharpe Ratio {v['dsr']:.2f} below {t.min_dsr} "
-                       f"({int(v['n_trials'])} trials)")
+    forecast_numbers = ["n_effective", "brier", "brier_prior", "pinball", "pinball_base",
+                        "coverage", "coverage_nominal", "ece", "acc"]
+    forecast_flags = []
+    if g.forbid_leakage_flag:
+        forecast_flags.append("suspected_leakage")
+    if g.require_vol_beats_naive:
+        forecast_flags.append("vol_beats_naive")
+    invalid = _invalid_gate_metrics(v, forecast_numbers, forecast_flags)
+    if invalid:
+        fails.append("missing or invalid forecast metrics: " + ", ".join(invalid))
+    else:
+        if v["n_effective"] < g.min_effective_samples:
+            fails.append(f"only {v['n_effective']:.0f} effective out-of-sample samples "
+                         f"(need {g.min_effective_samples:.0f})")
+        excess = v["brier"] - v["brier_prior"]
+        if excess > g.max_brier_excess:
+            fails.append(f"Brier {v['brier']:.4f} is not better than the base rate "
+                         f"{v['brier_prior']:.4f}")
+        base = v["pinball_base"]
+        if base <= 0:
+            fails.append("quantile pinball baseline must be positive to compare relative loss")
+        else:
+            pin = (v["pinball"] - base) / base
+            if pin > g.max_pinball_excess:
+                fails.append(f"quantile pinball loss is {pin:+.1%} vs unconditional quantiles")
+        if abs(v["coverage"] - v["coverage_nominal"]) > g.coverage_tolerance:
+            fails.append(f"q10-q90 coverage {v['coverage']:.1%} is outside "
+                         f"{v['coverage_nominal']:.0%} +/- {g.coverage_tolerance:.0%}")
+        if v["ece"] > g.max_ece:
+            fails.append(f"calibration error {v['ece']:.3f} above {g.max_ece}")
+        if g.forbid_leakage_flag and v["suspected_leakage"]:
+            fails.append(f"accuracy {v['acc']:.1%} is implausibly high: suspected leakage")
+        if g.require_vol_beats_naive and not v["vol_beats_naive"]:
+            fails.append("volatility forecast does not beat trailing volatility")
+
+    trading_numbers = ["dsr", "n_trials"]
+    trading_flags = []
+    if t.require_beats_buy_hold:
+        trading_numbers += ["strategy_sharpe", "strategy_total_return"]
+        trading_flags.append("beats_buy_hold")
+    if t.require_beats_all_baselines:
+        trading_numbers.append("best_baseline_sharpe")
+        trading_flags.append("beats_all_baselines")
+    invalid = _invalid_gate_metrics(v, trading_numbers, trading_flags)
+    if invalid:
+        trading.append("missing or invalid trading metrics: " + ", ".join(invalid))
+    else:
+        if t.require_beats_buy_hold and not v["beats_buy_hold"]:
+            trading.append(f"strategy Sharpe {v['strategy_sharpe']:.2f} / return "
+                           f"{v['strategy_total_return']:+.1%} "
+                           "does not beat buy-and-hold after costs")
+        if t.require_beats_all_baselines and not v["beats_all_baselines"]:
+            trading.append(f"strategy does not beat every naive baseline after costs "
+                           f"(best baseline Sharpe {v['best_baseline_sharpe']:.2f})")
+        if v["dsr"] < t.min_dsr:
+            trading.append(f"Deflated Sharpe Ratio {v['dsr']:.2f} below {t.min_dsr} "
+                           f"({int(v['n_trials'])} trials)")
     return fails, trading
 
 
@@ -151,6 +195,7 @@ def fit_bundle(x: pd.DataFrame, y_all: pd.DataFrame, inputs: FeatureInputs, cfg:
     h = cfg.targets.horizons[horizon]
     y = horizon_targets(y_all, horizon)
     fit, calib = final_split(len(x), h, cfg.cv)
+    fit, calib = observed_fit_rows(y, fit, calib)
     model = HorizonModel(cfg.model, cfg.targets.quantiles).fit(
         x.iloc[fit], y.iloc[fit], x.iloc[calib], y.iloc[calib])
     train = np.concatenate([fit, calib])
@@ -175,14 +220,18 @@ def fit_bundle(x: pd.DataFrame, y_all: pd.DataFrame, inputs: FeatureInputs, cfg:
 def retrain_symbol(cfg: AppConfig, store: Store, symbol: str,
                    horizons: list[str] | None = None) -> list[dict[str, Any]]:
     """Validate, fit, register and (if the gates pass) promote one asset's models."""
-    full = load_feature_inputs(store, cfg, symbol)
     if cfg.production.validation_data == "development":
-        validation = validate_symbol(development_inputs(full, cfg), cfg, symbol)
+        bounded = load_feature_inputs(store, cfg, symbol, available_before=holdout_start(cfg))
+        validation = validate_symbol(development_inputs(bounded, cfg), cfg, symbol)
+        full = None
     else:
         with holdout_access(cfg, f"retraining validation on ALL data incl. holdout: {symbol}"):
+            full = load_feature_inputs(store, cfg, symbol)
             validation = validate_symbol(full, cfg, symbol)
     results = []
     with holdout_access(cfg, FIT_PURPOSE, daily=True):
+        if full is None:
+            full = load_feature_inputs(store, cfg, symbol)
         x, _ = build_feature_matrix(full, cfg)
         y = build_targets(full.ohlcv, cfg.targets)
         w = cfg.cv.warmup_bars

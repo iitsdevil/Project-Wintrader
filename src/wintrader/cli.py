@@ -12,7 +12,7 @@ import pandas as pd
 
 from wintrader.config import AppConfig, load_config
 from wintrader.features.inputs import FeatureInputs, load_feature_inputs
-from wintrader.holdout import development_inputs
+from wintrader.holdout import development_inputs, holdout_start
 from wintrader.ingest import JobResult, build_jobs, run_jobs
 from wintrader.pipeline import evaluate_symbol
 from wintrader.quality import log_report, quality_report
@@ -21,8 +21,9 @@ from wintrader.store import ParquetStore
 
 def _load(cfg: AppConfig, symbol: str) -> FeatureInputs:
     """Development data only: everything from the holdout start onward is cut off."""
-    full = load_feature_inputs(ParquetStore(cfg.data.data_dir), cfg, symbol)
-    return development_inputs(full, cfg)
+    bounded = load_feature_inputs(ParquetStore(cfg.data.data_dir), cfg, symbol,
+                                  available_before=holdout_start(cfg))
+    return development_inputs(bounded, cfg)
 
 
 def _symbols(cfg: AppConfig, args: argparse.Namespace) -> list[str]:
@@ -199,6 +200,14 @@ def cmd_model_cards(cfg: AppConfig, args: argparse.Namespace) -> None:
     print("\n".join(str(f) for f in files))
 
 
+def cmd_live_report(cfg: AppConfig, args: argparse.Namespace) -> None:
+    from wintrader.monitor import live_report
+
+    report = live_report.run(cfg, ParquetStore(cfg.data.data_dir))
+    print("\n".join(live_report.summary_lines(report)))
+    print(f"report: {report['path']}")
+
+
 def cmd_status(cfg: AppConfig, args: argparse.Namespace) -> None:
     """Print the run status and run the self-checks. Exit code 1 if anything is wrong,
     so it doubles as a container health check."""
@@ -237,8 +246,8 @@ def cmd_restore(cfg: AppConfig, args: argparse.Namespace) -> None:
 
 
 COMMANDS = {
-    "model-cards": cmd_model_cards, "status": cmd_status, "heartbeat": cmd_heartbeat,
-    "backup": cmd_backup, "restore": cmd_restore,
+    "live-report": cmd_live_report, "model-cards": cmd_model_cards, "status": cmd_status,
+    "heartbeat": cmd_heartbeat, "backup": cmd_backup, "restore": cmd_restore,
     "ingest": cmd_ingest, "quality": cmd_quality, "evaluate": cmd_evaluate,
     "research": cmd_research, "backtest": cmd_backtest,
     "retrain": cmd_retrain, "cycle": cmd_cycle, "monitor": cmd_monitor, "models": cmd_models,
@@ -262,7 +271,8 @@ def main() -> None:
     parser.add_argument("--step", help="research: which study to run",
                         choices=["snr", "selection", "ablation", "deadzone", "volatility",
                                  "models", "sequence", "regime", "tuning", "stable",
-                                 "execution", "orderflow", "summary"])
+                                 "execution", "orderflow", "sizing", "news_events",
+                                 "news_history", "news_vol", "summary"])
     parser.add_argument("--reuse", action="store_true",
                         help="backtest: reuse cached predictions instead of retraining")
     parser.add_argument("--out", default="docs/model_cards",
@@ -273,15 +283,22 @@ def main() -> None:
     parser.add_argument("--target", default=".", help="restore: folder to restore into")
     parser.add_argument("--force", action="store_true",
                         help="restore: overwrite files that already exist")
+    parser.add_argument("--log-file", default=os.environ.get("WINTRADER_LOG_FILE"),
+                        help="also log to this file, rotated (5 files of 5 MB)")
     args = parser.parse_args()
-    handlers: list[logging.Handler] = [logging.StreamHandler()]
-    if os.environ.get("WINTRADER_LOG_FILE"):  # rotating file, for runs without a console
-        from logging.handlers import RotatingFileHandler
-        from pathlib import Path as _Path
+    import sys
 
-        _Path(os.environ["WINTRADER_LOG_FILE"]).parent.mkdir(parents=True, exist_ok=True)
-        handlers.append(RotatingFileHandler(os.environ["WINTRADER_LOG_FILE"],
-                                            maxBytes=5_000_000, backupCount=5,
+    if sys.stdout is None or sys.stderr is None:
+        # started without a console (pythonw, the Windows logon task): libraries that
+        # print progress must not crash on a missing stream
+        sink = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115 - lives as long as we do
+        sys.stdout, sys.stderr = sys.stdout or sink, sys.stderr or sink
+    handlers: list[logging.Handler] = [logging.StreamHandler()]
+    if args.log_file:  # rotating file, for runs without a console
+        from logging.handlers import RotatingFileHandler
+
+        Path(args.log_file).parent.mkdir(parents=True, exist_ok=True)
+        handlers.append(RotatingFileHandler(args.log_file, maxBytes=5_000_000, backupCount=5,
                                             encoding="utf-8"))
     logging.basicConfig(level=logging.INFO, handlers=handlers,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")

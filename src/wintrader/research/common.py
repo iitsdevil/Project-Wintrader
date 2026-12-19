@@ -18,11 +18,12 @@ from wintrader import metrics as M
 from wintrader.backtest import overlap_position, run_backtest, signal_from_proba
 from wintrader.config import AppConfig
 from wintrader.cv import Fold, walk_forward_splits
+from wintrader.data.ohlcv import timeframe_to_timedelta
 from wintrader.features.build import build_feature_matrix
 from wintrader.features.indicators import ema
 from wintrader.features.inputs import FeatureInputs
 from wintrader.features.registry import FeatureRegistry
-from wintrader.holdout import guard_development
+from wintrader.holdout import guard_development, guard_feature_inputs
 from wintrader.models.gbm import DirectionModel
 from wintrader.targets import build_targets, horizon_targets
 
@@ -44,7 +45,7 @@ class DevData:
 
 
 def prepare(inputs: FeatureInputs, cfg: AppConfig, symbol: str) -> DevData:
-    guard_development(inputs.ohlcv.index, cfg, f"{symbol} research inputs")
+    guard_feature_inputs(inputs, cfg, f"{symbol} research inputs")
     x, registry = build_feature_matrix(inputs, cfg)
     y = build_targets(inputs.ohlcv, cfg.targets)
     w = cfg.cv.warmup_bars
@@ -57,7 +58,11 @@ def walk_forward_direction(
 ) -> pd.DataFrame:
     """Out-of-sample calibrated P(up) from a purged walk-forward. ``choose`` picks the
     training columns per fold and is only ever shown that fold's fit rows."""
-    guard_development(x.index, cfg, "walk-forward data")
+    base = timeframe_to_timedelta(cfg.data.base_timeframe)
+    guard_development(pd.DatetimeIndex(x.index) + base, cfg, "walk-forward data")
+    observed = y_h[["ret", "up"]].notna().any(axis=1)
+    guard_development(pd.DatetimeIndex(y_h.index[observed]) + (h + 1) * base,
+                      cfg, "walk-forward outcomes")
     parts = []
     for i, fold in enumerate(walk_forward_splits(len(x), h, cfg.cv)):
         cols = list(x.columns) if choose is None else choose(i, fold, x, y_h["up"])
@@ -173,7 +178,8 @@ def save(rows: list[dict[str, Any]], cfg: AppConfig, name: str) -> pd.DataFrame:
 # Result files holding traded model variants. Rows marked kind=baseline/reference are
 # not counted as trials (references repeat a model already counted elsewhere).
 TRIAL_FILES = ("ablation", "selection", "deadzone", "models_direction", "models_sequence",
-               "models_regime", "models_tuning", "models_stable", "execution", "orderflow")
+               "models_regime", "models_tuning", "models_stable", "execution", "orderflow",
+               "sizing")
 
 
 def load_trials(cfg: AppConfig) -> pd.DataFrame:

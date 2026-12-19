@@ -17,10 +17,11 @@ from wintrader import metrics as M
 from wintrader.backtest import overlap_position, run_backtest, signal_from_proba
 from wintrader.config import AppConfig
 from wintrader.cv import walk_forward_splits
+from wintrader.data.ohlcv import timeframe_to_timedelta
 from wintrader.features.build import build_feature_matrix
 from wintrader.features.indicators import ema
 from wintrader.features.inputs import FeatureInputs
-from wintrader.holdout import guard_development
+from wintrader.holdout import guard_development, guard_feature_inputs
 from wintrader.models.gbm import HorizonModel, quantile_columns
 from wintrader.regime import regime_labels
 from wintrader.targets import TARGET_PREFIX, build_targets, horizon_targets
@@ -36,11 +37,49 @@ class HorizonResult:
     metrics: dict[str, Any]
 
 
+def checked_evaluation_series(inputs: FeatureInputs, cfg: AppConfig) -> dict[str, pd.DataFrame]:
+    """Reject unsafe publication ordering before evaluation or cache reuse.
+
+    Rolling features are computed in event order *before* the availability join.
+    If a prior observation was published later, its value can enter a window before
+    it was knowable. Sorting the resulting feature rows cannot repair this.
+    """
+    f = cfg.features
+    names: set[str] = set()
+    if "cross_asset" in f.groups:
+        names.update(f.cross_asset.macro)
+    if "derivatives" in f.groups:
+        names.add("funding_rate")
+        if f.derivatives.use_open_interest:
+            names.update(("open_interest", "long_short_ratio"))
+    if "external" in f.groups:
+        names.update(s.name for s in f.external.series)
+    if "orderflow" in f.groups:
+        names.update(("taker_flow", "perp_taker_flow"))
+    if "news" in f.groups:
+        names.add("crypto_news_sample")
+
+    series = {}
+    for name in sorted(names):
+        frame = inputs.series.get(name)
+        if frame is None or frame.empty:
+            continue
+        if not frame.index.is_monotonic_increasing:
+            raise ValueError(f"{name}: event times out of order; refusing unsafe evaluation")
+        available = frame.get("available_time")
+        if available is None or available.isna().any() or not available.is_monotonic_increasing:
+            raise ValueError(f"{name}: missing or out-of-order publication times; "
+                             "rolling features could include unavailable values")
+        series[name] = frame
+    return series
+
+
 def make_dataset(inputs: FeatureInputs, cfg: AppConfig) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Features X and targets Y on the same index, warm-up rows removed.
 
     Raises HoldoutAccessError if the inputs reach into the final-test holdout."""
-    guard_development(inputs.ohlcv.index, cfg, "feature inputs")
+    guard_feature_inputs(inputs, cfg, "feature inputs")
+    checked_evaluation_series(inputs, cfg)
     x, registry = build_feature_matrix(inputs, cfg)
     y = build_targets(inputs.ohlcv, cfg.targets)
     log.info("built %d features in %d groups", len(registry),
@@ -50,6 +89,22 @@ def make_dataset(inputs: FeatureInputs, cfg: AppConfig) -> tuple[pd.DataFrame, p
         raise RuntimeError(f"target columns found in feature matrix: {leaked}")
     w = cfg.cv.warmup_bars
     return x.iloc[w:], y.iloc[w:]
+
+
+def observed_fit_rows(
+    y: pd.DataFrame, fit: np.ndarray, calib: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Keep only resolved outcomes after constructing purged slices on the full grid."""
+    finite = np.isfinite(y[["ret", "up", "vol"]].to_numpy(dtype=float)).all(axis=1)
+    eligible_fit, eligible_calib = fit[finite[fit]], calib[finite[calib]]
+    if min(len(eligible_fit), len(eligible_calib)) < 2:
+        raise ValueError(
+            "insufficient observed targets after purge: "
+            f"fit {len(eligible_fit)}/{len(fit)}, calibration {len(eligible_calib)}/{len(calib)}"
+        )
+    if y["up"].iloc[eligible_fit].nunique() < 2:
+        raise ValueError("insufficient observed target classes in purged fit slice")
+    return eligible_fit, eligible_calib
 
 
 def _fit_model(
@@ -66,21 +121,29 @@ def walk_forward_predictions(
     """Out-of-sample predictions for one horizon, joined with the outcomes (``y_*``),
     plus the direction model's gain importance per fold (rows = folds, each summing to
     1). The importance is measured on each fold's own training rows."""
-    guard_development(x.index, cfg, "evaluation data")
+    base = timeframe_to_timedelta(cfg.data.base_timeframe)
+    guard_development(pd.DatetimeIndex(x.index) + base, cfg, "evaluation data")
     h = cfg.targets.horizons[name]
     y = horizon_targets(y_all, name)
+    observed = y[["ret", "up", "vol"]].notna().any(axis=1)
+    guard_development(pd.DatetimeIndex(y.index[observed]) + (h + 1) * base,
+                      cfg, "evaluation outcomes")
     qcols = quantile_columns(cfg.targets.quantiles)
     parts: list[pd.DataFrame] = []
     gains: list[pd.Series] = []
     for i, fold in enumerate(walk_forward_splits(len(x), h, cfg.cv)):
-        model = _fit_model(x, y, fold.fit, fold.calib, cfg)
+        fit, calib = observed_fit_rows(y, fold.fit, fold.calib)
+        if len(fit) != len(fold.fit) or len(calib) != len(fold.calib):
+            log.info("fold %d %s: observed fit %d/%d, calibration %d/%d", i, name,
+                     len(fit), len(fold.fit), len(calib), len(fold.calib))
+        model = _fit_model(x, y, fit, calib, cfg)
         pred = model.predict(x.iloc[fold.test])
         clf = model.direction.clf
         assert clf is not None
         gain = clf.booster_.feature_importance(importance_type="gain")
         gains.append(pd.Series(gain / max(gain.sum(), 1e-12), index=x.columns, name=i))
         # Unconditional baselines estimated on this fold's training data only.
-        y_train = y.iloc[np.concatenate([fold.fit, fold.calib])]
+        y_train = y.iloc[np.concatenate([fit, calib])]
         pred["base_p_up"] = y_train["up"].mean()
         for q, col in zip(cfg.targets.quantiles, qcols, strict=True):
             pred[f"base_{col}"] = y_train["ret"].quantile(q)
@@ -88,7 +151,10 @@ def walk_forward_predictions(
         parts.append(pred)
     if not parts:
         raise ValueError(f"not enough data for a single walk-forward fold at horizon {name}")
-    return pd.concat(parts).join(y.add_prefix("y_")), pd.DataFrame(gains)
+    predictions = pd.concat(parts).join(y.add_prefix("y_"))
+    if predictions["y_ret"].isna().all():
+        raise ValueError(f"no observed out-of-sample targets at horizon {name}")
+    return predictions, pd.DataFrame(gains)
 
 
 def evaluate_horizon(
