@@ -22,7 +22,7 @@ Design and data-flow diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   [docs/model_cards/MODEL_CARD.md](docs/model_cards/MODEL_CARD.md).
 - **No trading edge.** No model beats the baselines after costs. Every served forecast
   says so in the API, the CLI and the dashboard.
-- **Research:** 1,552 trials including prospective comparisons, logged in
+- **Research:** 1,560 trials including prospective comparisons, logged in
   [docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md). Single-asset direction tuning is closed
   and blocked by `research.allow_single_asset_direction_tuning: false`. Append every
   new experiment and its trial count to that log.
@@ -387,3 +387,5 @@ TimescaleDB backend for market data (the compose database serves MLflow only; ma
 data and the prediction log are Parquet files on a volume); API authentication.
 
 See [breakout direction and alert coverage](docs/BREAKOUT_DIRECTION.md) for the desktop replay.
+
+See the [15-minute focused replay](docs/FOCUS_15M.md) for the false alarm and conditional direction comparisons. Existing defaults remain in place.

@@ -6,7 +6,7 @@ trial count.** The count matters: the Deflated Sharpe Ratio discounts a result b
 number of variants tried, so an unlogged trial makes every later result look better
 than it is.
 
-- **Trials so far: 1,552 including three prospective range comparisons.**
+- **Trials so far: 1,560 including three prospective range comparisons.**
 - **Best Deflated Sharpe Ratio so far: 0.01** (the gate is 0.5).
 - **Status: single-asset direction tuning is closed** (see "Conclusion").
 
@@ -785,3 +785,42 @@ Reuse the magnitude folds and original matched forecasts. Keep adaptive-1.
   budgets are diagnostics only. Do not tune on results.
 
 See the [matched replay](BREAKOUT_DIRECTION.md) for conditional side accuracy, additional false alarms, matched volume results and weekly bounds. Retain the existing defaults.
+
+### 15-minute focused detector and direction follow-up
+
+Before scoring, freeze six research comparisons. One binary movement score,
+two alert thresholds, two conditional direction models and one selective
+direction rule bring the trial count to 1,558. Preserve adaptive-1 and the
+original 15m replay rows. These are reused development periods.
+
+- Add seasonal, path, relative activity, market and scaled tail features to a
+  binary boosted tree. Use a fixed equal average with the previous intrabar
+  tree as the focused score. No parameter search.
+- Pool the three coins in each calibration window. Find the highest shared
+  cutoff that still catches the old number of positive cases, separately
+  for Surge-1 standard and the expanded watch tier. Freeze before January.
+  Also test pooled thresholds on old scores. Report overall and per-coin
+  misses, false alerts, precision and recall. Compare at identical top
+  10% and 20% volume per coin and equal pooled historical hits. The latter
+  comparisons use hindsight. A useful operational candidate should reduce
+  false alerts without losing pooled recall. Report paired week uncertainty.
+- Train a symmetric regularized upper vs lower classifier on actual breaks.
+  Compare with a second classifier trained across scaled band widths to
+  make use of smaller moves, and shrink the latter towards even odds.
+  Score both on actual adaptive-1 breaks within the unchanged standard
+  range alerts. Also show all breaks and the confident half selected by
+  the second model using past calibration alerts. Score all baselines on
+  the identical subset. Report correct-side breaks per alert, coverage,
+  accuracy and conditional Brier. Require positive paired weekly 99%
+  lower bounds for accuracy gain vs the previous direction model and
+  Brier gain vs even odds before considering promotion. No live change.
+
+See the [15-minute focused replay](FOCUS_15M.md) for the false alarm and conditional direction comparisons. Existing defaults remain in place.
+
+### Exploratory 15m per-coin controls
+
+The shared cutoff displaced many BTC and SOL alerts. After seeing that
+result, evaluate the same focused scores under the original per-coin
+calibration P90 rule and the original P80 rolling watch rule. Count two
+additional comparisons, bringing the total to 1,560. Preserve the first
+results and compare on every original observation. No threshold search.

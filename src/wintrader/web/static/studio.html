@@ -3,7 +3,8 @@
 <title>Forecast Studio · Wintrader</title><link rel="stylesheet" href="/static/studio.css">
 <script defer src="/static/studio.js"></script>
 <script defer src="/static/studio.moves.js"></script>
-<script defer src="/static/studio.breakout.js"></script></head><body>
+<script defer src="/static/studio.breakout.js"></script>
+<script defer src="/static/studio.focus15.js"></script></head><body>
 <header><a href="/">← Wintrader</a><span id="sync" role="status">Reading recorder…</span></header>
 <main>
 <div class="row"><div><small>SPOT RESEARCH / USDT</small><h1>Forecast Studio</h1></div>
@@ -25,11 +26,23 @@
 <p id="rule"></p>
 <details><summary>Inspect a past prediction</summary>
 <p id="origin"></p><input type="range" id="past-move" aria-label="Historical movement forecast" min="0" max="0" value="0">
-<p id="watch-example"></p>
+<p id="watch-example"></p><p id="focus-example"></p>
 <div class="scroll"><table><thead><tr><th>Model</th><th>Move probability</th><th>Standard alert</th><th>Selective alert</th></tr></thead><tbody id="past-scores"></tbody></table></div>
 </details>
 <details><summary>Coin ranking, range breaks and order book</summary>
 <p id="rank-summary"></p><p id="breach-summary"></p><p id="book-summary"></p></details>
+</section>
+<section id="focus-panel" hidden>
+<small>15M RESEARCH · JAN 2025 – FEB 13, 2026</small>
+<div class="row"><h2>False alarms and missed moves</h2>
+<select id="focus-policy" aria-label="Focused movement policy"><option value="standard">Standard</option><option value="wide">Include watches</option><option value="top10">Equal volume · 10%</option><option value="top20">Equal volume · 20%</option></select></div>
+<p id="focus-caption">Loading 15m results…</p>
+<div class="scroll"><table><thead><tr><th>Move ≥ 0.5%</th><th>Alerts</th><th>Caught</th><th>False alarms</th><th>Missed</th><th>Precision</th><th>Recall</th><th>Brier ↓</th></tr></thead><tbody id="focus-results"></tbody></table></div>
+<div class="row"><h2>15m breakout direction</h2>
+<select id="focus-group" aria-label="15m direction comparison"><option value="standard">All standard range alerts</option><option value="confident">Higher confidence only</option></select></div>
+<p id="focus-side-caption"></p>
+<div class="scroll"><table><thead><tr><th>Method</th><th>Correct</th><th>Accuracy on breaks</th><th>Correct break per alert</th><th>Brier on breaks ↓</th></tr></thead><tbody id="focus-sides"></tbody></table></div>
+<p>Experimental forecasts. The multiple-width model learns from smaller moves too. Only closes outside adaptive-1 count as breaks.</p>
 </section>
 <section id="watches">
 <small>HISTORICAL TEST · JAN 2025 – FEB 13, 2026 · RESEARCH ONLY</small>
