@@ -2,7 +2,7 @@
 const {chromium}=require("playwright");
 const assert=require("node:assert/strict");
 (async()=>{
- const browser=await chromium.launch({channel:"chrome",headless:true});
+ const browser=await chromium.launch({channel:"chrome",headless:true,timeout:240000});
  try {
   for(const width of [1280,390]){
    const page=await browser.newPage({viewport:{width,height:900}});
@@ -16,6 +16,14 @@ const assert=require("node:assert/strict");
    await page.waitForSelector("#past-scores tr");
    assert.equal(await page.locator("#past-scores tr").count(),9);
    await page.locator("#past-move").press("Home");
+   await page.waitForSelector("#watch-results tr");
+   assert.match(await page.innerText("#watch-example"),/If outside/);
+   assert.equal(await page.locator("#side-results tr").count(),6);
+   await page.selectOption("#watch-target","breach");
+   await page.selectOption("#watch-budget","top20");
+   assert.match(await page.innerText("#watch-results"),/Breakout/);
+   await page.selectOption("#side-group","expanded");
+   assert.match(await page.innerText("#side-summary"),/predicted side/);
    await page.selectOption("#policy","p975");
    assert.match(await page.innerText("#rule"),/97.5th/);
    await page.selectOption("#scope","selected");
@@ -28,10 +36,14 @@ const assert=require("node:assert/strict");
    assert.match(await page.innerText("#risk"),/windows/);
    await page.selectOption("#coin","SOLUSDT");
    assert.match(await page.innerText("#sample"),/SOLUSDT/);
+   assert.match(await page.innerText("#watch-summary"),/SOLUSDT/);
    assert.match(await page.innerText("#stamp"),/SOLUSDT/);
    await page.selectOption("#frame","1m");
    await page.waitForFunction(()=>document.getElementById('stamp').textContent.includes('1m'));
    await page.waitForFunction(()=>document.querySelectorAll("#past-scores tr").length===8);
+   assert.equal(await page.isVisible("#side-panel"),false);
+   assert.equal(await page.inputValue("#watch-target"),"event");
+   assert.doesNotMatch(await page.innerText("#watch-example"),/If outside/);
    await page.selectOption("#policy","top10");
    assert.match(await page.innerText("#rule"),/Retrospective/);
    await page.locator("#replay").press("Home");

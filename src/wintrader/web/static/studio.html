@@ -2,7 +2,8 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Forecast Studio · Wintrader</title><link rel="stylesheet" href="/static/studio.css">
 <script defer src="/static/studio.js"></script>
-<script defer src="/static/studio.moves.js"></script></head><body>
+<script defer src="/static/studio.moves.js"></script>
+<script defer src="/static/studio.breakout.js"></script></head><body>
 <header><a href="/">← Wintrader</a><span id="sync" role="status">Reading recorder…</span></header>
 <main>
 <div class="row"><div><small>SPOT RESEARCH / USDT</small><h1>Forecast Studio</h1></div>
@@ -24,10 +25,26 @@
 <p id="rule"></p>
 <details><summary>Inspect a past prediction</summary>
 <p id="origin"></p><input type="range" id="past-move" aria-label="Historical movement forecast" min="0" max="0" value="0">
+<p id="watch-example"></p>
 <div class="scroll"><table><thead><tr><th>Model</th><th>Move probability</th><th>Standard alert</th><th>Selective alert</th></tr></thead><tbody id="past-scores"></tbody></table></div>
 </details>
 <details><summary>Coin ranking, range breaks and order book</summary>
 <p id="rank-summary"></p><p id="breach-summary"></p><p id="book-summary"></p></details>
+</section>
+<section id="watches">
+<small>HISTORICAL TEST · JAN 2025 – FEB 13, 2026 · RESEARCH ONLY</small>
+<div class="row"><h2>Alert coverage</h2><div class="row">
+<select id="watch-target" aria-label="Alert event"><option value="event">Move ≥ 0.5%</option><option value="breach">Outside adaptive-1</option></select>
+<select id="watch-budget" aria-label="Alert comparison"><option value="actual">Standard + watches</option><option value="top10">Equal volume · 10%</option><option value="top20">Equal volume · 20%</option></select></div></div>
+<p id="watch-summary">Loading historical results…</p>
+<div class="scroll"><table><thead><tr><th>Method</th><th>Alerts</th><th>Caught</th><th>False alarms</th><th>Precision</th><th>Recall</th><th>Brier ↓</th></tr></thead><tbody id="watch-results"></tbody></table></div>
+<p id="watch-rule"></p>
+<div id="side-panel" hidden>
+<div class="row"><h2>Breakout direction</h2><select id="side-group" aria-label="Range alert filter"><option value="standard">Standard range alerts</option><option value="expanded">Include range watches</option><option value="all">All candles</option></select></div>
+<p id="side-summary"></p>
+<details><summary>Compare direction models</summary>
+<div class="scroll"><table><thead><tr><th>Method</th><th>Correct</th><th>Accuracy on breaks</th><th>Break and correct side</th><th>Brier on breaks ↓</th></tr></thead><tbody id="side-results"></tbody></table></div>
+<p>Tied forecasts receive half credit. Reversal predicts a side only. See “Inspect a past prediction” above for lower, inside and upper probabilities.</p></details></div>
 </section>
 <section><div class="row"><h2>Forecast replay</h2><span id="legend">Mint band · 80% target &nbsp; / &nbsp; White · close &nbsp; / &nbsp; Orange · miss</span></div>
 <svg role="img" aria-label="Recorded ranges and actual closes" viewBox="0 0 900 220" id="plot"></svg>

@@ -6,7 +6,7 @@ trial count.** The count matters: the Deflated Sharpe Ratio discounts a result b
 number of variants tried, so an unlogged trial makes every later result look better
 than it is.
 
-- **Trials so far: 1,533 including three prospective range comparisons.**
+- **Trials so far: 1,552 including three prospective range comparisons.**
 - **Best Deflated Sharpe Ratio so far: 0.01** (the gate is 0.5).
 - **Status: single-asset direction tuning is closed** (see "Conclusion").
 
@@ -756,3 +756,32 @@ Brier gain was 0.89% for 1h trade flow. For the separate outside-range target,
 rates. They also improved against 20% constant risk. The book overlay lost
 on four horizons and its only win had 55 observations. The 2026 breach fits
 are frozen for research only. [Methods and full results](SIGNIFICANT_MOVES.md).
+
+## Breakout direction and alert recall · desktop protocol before scoring
+
+Three pooled conditional-side classifiers, eight risk forecasts (five 0.5%
+targets, three adaptive-1 breaches) and eight expanded watch policies add 19
+research comparisons. Total 1,552. No single-asset tuning, trades or promotion.
+Reuse the magnitude folds and original matched forecasts. Keep adaptive-1.
+
+- Fit regularized logistic regression on training breaches only. Predict
+  upper vs lower given a breach, using signed price, peer, flow, band geometry
+  and candle features. Measure direction on realized breaches within the old
+  standard alerts first, all breaches and expanded alerts second. Compare
+  with even odds, reversal, Pulse, moves-2 and Surge-1. Also report correct
+  side AND breach per issued alert. Require better conditional Brier and hit
+  rate than the existing directional forecasts plus positive paired weekly
+  99% lower bound vs even odds before considering prospective evaluation.
+- Add a fixed binary boosted model with within-bar volatility, recent
+  extremes, activity and UTC timing. Average it equally with Surge-1 or the
+  existing range-break probability. Preserve all standard alerts. Add a
+  watch when the blended score exceeds the 80th percentile of prior scores
+  on that pair over 14 days (120–4,032 observations). No future thresholds.
+- Report precision, recall and false alerts. Separate alert volume from
+  ranking skill with equal top 10% and 20% per coin and test year, splitting
+  ties. Compare with existing magnitude models. Require higher recall at
+  both matched budgets, positive paired weekly 99% lower bound at 10% and
+  improved probability loss before considering a replacement. Retrospective
+  budgets are diagnostics only. Do not tune on results.
+
+See the [matched replay](BREAKOUT_DIRECTION.md) for conditional side accuracy, additional false alarms, matched volume results and weekly bounds. Retain the existing defaults.

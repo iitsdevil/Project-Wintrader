@@ -23,6 +23,7 @@
       const alerts = a.thresholds[id].map(t=>series[i]>t?"Yes":"—");
       cells($("past-scores"),[names[id], pct(series[i]), ...alerts]);
     }
+    document.dispatchEvent(new Event("studio-example"));
   }
   async function show() {
     if (!stats || !active) return;
