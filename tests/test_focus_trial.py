@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from contextlib import nullcontext
 from pathlib import Path
 
 import pandas as pd
@@ -132,6 +133,99 @@ def test_feed_rejects_gaps_open_bars_and_holdout(scripts, monkeypatch, tmp_path)
         models.aggregate(minute, origin - 900)
     with pytest.raises(ValueError):
         models.aggregate(minute.drop(index=idx[-3]), origin)
+
+
+def test_daily_reports_at_midnight(db, scripts, tmp_path):
+    report = scripts[2]
+    daily = report.focus15_daily
+    origin = 86400 - 900
+    calls = forecasts()
+    for _, values in calls.values():
+        values.update(focus_watch=values["focus"], blend_watch=values["surge"])
+    names = dict(NAMES, focus_watch="New wide", blend_watch="Old wide")
+    assert trial.record(db, origin, calls, names, lambda: origin + 1)
+    assert trial.record(db, 86400, calls, names, lambda: 86401)
+    days = daily.comparisons(db, names, 86402)
+    assert [d["state"] for d in days] == ["Awaiting outcomes", "In progress"]
+    assert days[0]["rows"][0]["accuracy"] is None
+    assert days[0]["rows"][0]["pending"] == 3
+    assert trial.settle(db, 86400, lambda p, t: 100.0, lambda: 86404) == 3
+    daily.publish_days(db, tmp_path, names, 86404, report.write)
+    folder = tmp_path / "daily"
+    previous = pd.read_csv(folder / "1970-01-01.csv")
+    totals = previous[previous.pair == "all"].set_index("model")
+    assert totals.loc["focus", "accuracy"] == pytest.approx(1 / 3)
+    assert totals.loc["focus", "false_alerts"] == 2
+    assert totals.loc["surge", "focused_accuracy_gain_pp"] == pytest.approx(-200 / 3)
+    assert totals.loc["blend_watch", "focused_false_alarms_avoided"] == -2
+    assert totals.loc["focus", "missing_slots"] == 94 * 3
+    today = pd.read_csv(folder / "1970-01-02.csv")
+    assert today.settled.sum() == 0 and today.accuracy.isna().all()
+    assert today.missing_slots.sum() == 0
+    before = (folder / "1970-01-01.html").read_bytes()
+    assert b'"Closed"' in before and b"__DAILY_DATA__" not in before
+    assert trial.settle(db, 87300, lambda p, t: 101.0, lambda: 87302) == 3
+    daily.publish_days(db, tmp_path, names, 87303, report.write)
+    assert (folder / "1970-01-01.html").read_bytes() == before
+    assert "1970-01-02" in (folder / "index.html").read_text(encoding="utf8")
+    today = pd.read_csv(folder / "1970-01-02.csv")
+    assert today.loc[today.pair == "all", "events"].eq(3).all()
+
+
+def test_daily_coverage_and_catch_up(db, scripts, tmp_path):
+    report = scripts[2]
+    end = db.execute("SELECT finish FROM trial").fetchone()[0]
+    report.focus15_daily.publish_days(db, tmp_path, NAMES, end + 86400, report.write)
+    files = sorted((tmp_path / "daily").glob("*.csv"))
+    assert len(files) == 57
+    assert pd.read_csv(files[0]).missing_slots.iloc[0] == 95 * 3
+    assert pd.read_csv(files[1]).missing_slots.iloc[0] == 96 * 3
+    assert pd.read_csv(files[-1]).missing_slots.iloc[0] == 3
+    assert pd.read_csv(files[-1]).accuracy.isna().all()
+
+
+def test_sign_in_resumes_only_registered_active_trial(scripts, tmp_path, monkeypatch):
+    import focus15_forward as worker
+    import focus15_resume as startup
+
+    (tmp_path / ".git").mkdir()
+    head = tmp_path / ".git" / "HEAD"
+    head.write_text("ref: refs/heads/codex/wintrader-studio")
+    monkeypatch.setattr(startup, "__file__", str(tmp_path / "scripts" / "focus15_resume.py"))
+    path = tmp_path / "ledger.sqlite"
+    stop = tmp_path / "stop"
+    called = []
+    monkeypatch.setattr(worker, "DB", path)
+    monkeypatch.setattr(worker, "OUT", tmp_path)
+    monkeypatch.setattr(worker, "STOP", stop)
+    monkeypatch.setattr(worker, "check_branch", lambda: None)
+    monkeypatch.setattr(worker, "exclusive", nullcontext)
+    monkeypatch.setattr(worker, "version", lambda: "frozen")
+    monkeypatch.setattr(worker, "run", lambda db: called.append("resume"))
+    monkeypatch.setattr(worker, "publish", lambda *args: called.append("finalize"))
+    startup.resume()
+    assert not path.exists()
+    db = sqlite3.connect(path)
+    _, finish = trial.register(db, "frozen", 801)
+    db.close()
+    monkeypatch.setattr(startup.time, "time", lambda: 902.0)
+    stop.touch()
+    startup.resume()
+    assert stop.exists() and not called
+    stop.unlink()
+    head.write_text("ref: refs/heads/other")
+    startup.resume()
+    assert not called
+    head.write_text("ref: refs/heads/codex/wintrader-studio")
+    monkeypatch.setattr(worker, "version", lambda: "changed")
+    with pytest.raises(ValueError, match="frozen"):
+        startup.resume()
+    monkeypatch.setattr(worker, "version", lambda: "frozen")
+    startup.resume()
+    assert called == ["resume"]
+    monkeypatch.setattr(startup.time, "time", lambda: finish + 1.0)
+    startup.resume()
+    assert called == ["resume", "finalize"]
 
 
 def test_forward_parity_with_desktop_replay(scripts):

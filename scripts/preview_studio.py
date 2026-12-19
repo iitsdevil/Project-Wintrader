@@ -1,5 +1,6 @@
 """Local inspection of the desktop snapshot. No recorder, news refresh or ML scheduler."""
 import os
+import re
 import socket
 import sys
 import threading
@@ -31,6 +32,17 @@ def main():
         path = request.url.path
         if path == "/":
             return RedirectResponse("/studio")
+        if request.method in ("GET", "HEAD") and re.fullmatch(
+            r"/forward-15m/daily/(?:index\.html|[0-9]{4}-[0-9]{2}-[0-9]{2}\.(?:html|csv))", path
+        ):
+            item = ROOT / "reports/focus15-forward/daily" / Path(path).name
+            if item.is_file() and item.resolve() == item:
+                return PlainTextResponse(
+                    item.read_text(encoding="utf8"),
+                    media_type="text/html" if item.suffix == ".html" else "text/csv",
+                    headers={"Cache-Control": "no-store"},
+                )
+            return PlainTextResponse("No report for this date.", status_code=404)
         if path == "/forward-15m" and request.method in ("GET", "HEAD"):
             report = ROOT / "reports/focus15-forward/index.html"
             if report.is_file() and report.resolve() == report:

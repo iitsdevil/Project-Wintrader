@@ -1,7 +1,8 @@
 # Wintrader
 
 Open **15m Forward Test.cmd** for the [desktop-only forward trial](docs/FOCUS_15M_FORWARD.md).
-Its independent scorecard tracks fresh forecasts, accuracy and false alarms.
+Its sign-in shortcut resumes the tracker after reboot. Choose **4** to see
+daily accuracy, false alarms and missed moves for each model.
 
 Launch **Preview Forecast Studio.cmd** on Windows. Open [Forecast Studio](http://127.0.0.1:8796/studio)
 for live scorecards, price-range replay, movement research, market scanning,

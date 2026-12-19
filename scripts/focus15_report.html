@@ -31,7 +31,7 @@ tr.focus td{color:var(--mint);background:#143138}
 </head>
 <body>
 <main>
-<header><div><small>WINTRADER / DESKTOP RESEARCH</small><h1>15m forward test</h1></div><span id="status" role="status"></span></header>
+<header><div><small>WINTRADER / DESKTOP RESEARCH</small><h1>15m forward test</h1></div><a id="daily" style="color:var(--mint)" href="daily/index.html">Daily reports →</a><span id="status" role="status"></span></header>
 <p>Predicting a move of at least 0.5% in either direction at the next close. Each forecast uses closed Binance spot candles. This comparison sends no alerts or orders.</p>
 <div class="cards" id="cards"></div>
 <section>
@@ -54,6 +54,7 @@ tr.focus td{color:var(--mint);background:#143138}
 <script>
 const data=__TRIAL_DATA__;
 const info=data.info, el=id=>document.getElementById(id);
+if(location.protocol!=="file:")el("daily").href="/forward-15m/daily/index.html";
 const pct=v=>v==null?"—":(100*v).toFixed(2)+"%";
 const fmt=v=>v==null?"—":v.toLocaleString("en-US",{maximumFractionDigits:8});
 function row(id,values,focus=false){

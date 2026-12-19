@@ -25,11 +25,49 @@ The historical slider and the rest of the desktop snapshot retain their original
   **Retrying** indicates a feed or storage delay. **Update overdue** means
   the status file is older than 100 seconds. Check the timestamp before
   interpreting results.
-- Windows must be awake, connected and signed in. A stopped process, sign-out
-  or reboot requires choosing **2** to resume. Choose **3** to stop the
-  isolated collector. The process holds an exclusive lock. There is no new
-  Windows task or automatic restart. Switching away from the desktop branch
-  stops the collector. Keep this checkout available for the trial.
+- Windows must be awake, connected and signed in. After a reboot the trial
+  resumes at your next Windows sign-in. Choose **3** to stop deliberately.
+  This pause survives sign-in. Choose **2** to clear it and resume, or to
+  restart after a crash. Switching away from the desktop branch stops the
+  collector. Keep this checkout available for the trial.
+
+## Automatic resume
+
+The current user's Startup folder contains one shortcut named
+`Wintrader Desktop 15m Trial.lnk`. It launches the desktop environment's
+`pythonw.exe` with `scripts/focus15_resume.py`. The launcher checks the
+branch, existing ledger, stop marker and model fingerprint. It skips
+duplicates and never starts a new trial. The installed app and scheduled
+tasks are independent. After the last settlement the shortcut does not
+start another collection period.
+
+To disable automatic resume, open `shell:startup` in Windows and remove
+only that shortcut. To reinstall it, run `.\scripts\install_focus15_startup.ps1`
+in PowerShell from this checkout. The shortcut does not run before sign-in
+or wake the computer. When Windows was offline, only outcomes for existing
+forecasts can be recovered. Unissued slots remain visible as gaps.
+
+## Daily reports
+
+Choose **4** in the launcher or select **Daily reports** on the scorecard.
+The [latest daily report](../reports/focus15-forward/daily/index.html)
+includes date and coin selectors and a CSV download. It compares the
+focused detector with Surge-1 and the other standard models. The second
+table compares the two watch rules. Each table includes accuracy, false
+alarms, false positive rate, alerts, hits, missed moves, precision and recall.
+
+Each UTC day gets a dated HTML and CSV file. Results update as forecasts
+settle. A forecast made at 23:45 UTC belongs to that day even though its
+target is midnight. An ended day with unresolved outcomes is marked
+**Awaiting outcomes**. Days with missing forecasts retain their missed slot
+counts. The first and last day cover only the scheduled part of the day.
+The collector rebuilds the archive from the ledger after sign-in.
+
+The CSV reports ratios on a 0–1 scale. The last two columns show the
+focused accuracy minus the comparison accuracy in percentage points and
+the comparison's false alarms minus the focused count. Positive values
+favor the focused model. Low false alarm counts can accompany missed moves,
+so check recall alongside accuracy. Reports stay local.
 
 ## How results are counted
 
@@ -78,6 +116,8 @@ Generated files stay in this checkout and are ignored by Git.
 | `data/focus15-forward.sqlite` | Registration, matched forecasts, exact issue times, thresholds, target prices and outcomes |
 | `reports/focus15-forward/metrics.csv` | All settled scores by coin and pooled |
 | `reports/focus15-forward/daily.csv` | UTC forecast date, coin, model, alerts, hits, misses, false alarms, accuracy and probability error |
+| `reports/focus15-forward/daily/YYYY-MM-DD.html` | Dated daily scorecard with coin filters |
+| `reports/focus15-forward/daily/YYYY-MM-DD.csv` | Daily comparisons by coin and across all three coins |
 | `reports/focus15-forward/status.json` | Heartbeat, schedule, counts and protocol fingerprint |
 | `reports/focus15-forward/scores.json` | Metrics, current calls and results for the last 12 settled intervals |
 | `reports/focus15-forward/collector.log` | Start, issue, resolution and error log |

@@ -8,6 +8,8 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+import focus15_daily
+
 from wintrader import focus_trial
 from wintrader.surge import PAIRS
 
@@ -68,6 +70,7 @@ def recent(db):
 
 def publish(db, out, names, status, message):
     now = time.time()
+    focus15_daily.update(db, out, names, now, write)
     start, end, version = db.execute("SELECT start,finish,version FROM trial").fetchone()
     latest = db.execute("SELECT max(origin) FROM issued").fetchone()[0]
     issued = db.execute("SELECT count(*) FROM issued WHERE model='focus'").fetchone()[0]

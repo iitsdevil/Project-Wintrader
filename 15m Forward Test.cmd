@@ -6,10 +6,12 @@ echo.
 echo 1  Open the scorecard
 echo 2  Start or resume the isolated collector
 echo 3  Stop the collector
-echo 4  Exit
+echo 4  Open daily performance reports
+echo 5  Exit
 echo.
-choice /C 1234 /N /M "Select 1-4 "
-if errorlevel 4 exit /b 0
+choice /C 12345 /N /M "Select 1-5 "
+if errorlevel 5 exit /b 0
+if errorlevel 4 goto daily
 if errorlevel 3 goto stop
 if errorlevel 2 goto resume
 if not exist "reports\focus15-forward\index.html" (
@@ -18,6 +20,15 @@ if not exist "reports\focus15-forward\index.html" (
     exit /b 1
 )
 start "" "reports\focus15-forward\index.html"
+exit /b 0
+
+:daily
+if not exist "reports\focus15-forward\daily\index.html" (
+    echo Daily reports appear after the first forecast interval starts.
+    pause
+    exit /b 1
+)
+start "" "reports\focus15-forward\daily\index.html"
 exit /b 0
 
 :resume
