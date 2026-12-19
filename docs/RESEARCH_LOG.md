@@ -6,7 +6,7 @@ trial count.** The count matters: the Deflated Sharpe Ratio discounts a result b
 number of variants tried, so an unlogged trial makes every later result look better
 than it is.
 
-- **Trials so far: 1,500 including three prospective range comparisons.**
+- **Trials so far: 1,533 including three prospective range comparisons.**
 - **Best Deflated Sharpe Ratio so far: 0.01** (the gate is 0.5).
 - **Status: single-asset direction tuning is closed** (see "Conclusion").
 
@@ -713,3 +713,46 @@ inconclusive. Pulse direction is identical. See the [full comparison](STUDIO_BAC
 and [replay](../scripts/studio_history.py). The first attempt stopped on UTC
 parsing before scoring. The archival cross-check uses the original three-decimal
 rounding of per-coin adaptive coverage. Forecast settings stayed fixed.
+
+## 2026-12-19 · Significant next-close moves (desktop, registered before scoring)
+
+Keep adaptive-1, Pulse and all trading rules unchanged. Predict magnitude only.
+Count 5 new forecasting approaches × 5 horizons, one additional range-break
+model × 3 horizons and one book overlay × 5 horizons. 33 non-trading comparisons
+bring the count to 1,533. Diagnostics reuse these scores without tuning.
+
+- Main target is an absolute spot return of at least 0.5%, including exact ties.
+  Evaluate BTC, SOL, JUP jointly and separately, 1m through 4h. Hold out 2025
+  and then 2026 through the last target strictly before February 14 UTC.
+  Refit annually with January 2024 onward inputs for new models. Exclude the
+  last two calendar months of each training year for alert calibration.
+  No outcome may reach a later split. Historical archives assume timely closes.
+- Compare moves-2, the 721-return Studio frequency at fixed cutoffs, and
+  surge-1 (original annual recipe or frozen artifact). Alternatives are a
+  trailing conditional regime frequency, a binary volatility model, volatility
+  plus volume and taker flow, volatility plus synchronized peer features, and
+  a combined model including compression and breakout features. Same fixed
+  LightGBM settings across binary fits. No tuning. Score 15m/1h/4h closes
+  outside unchanged adaptive-1 separately vs 20% and a rolling breach rate.
+- Report Brier loss, average precision and alert quality. Compare strict
+  exceedances of the prior validation 90th and 97.5th percentiles per coin.
+  Also compare precision at equal retrospective top 10% budget per coin-year.
+  Rank the three coins at each common origin by event probability. Report
+  top pick event rate and largest absolute move hit rate. Slice by market
+  state and year. Research review only if Brier improves at least 2% over
+  Surge with positive one-sided 99% paired weekly bootstrap lower bound,
+  improvement in both years and higher equal-budget precision. No promotion.
+- Book test uses only stored post-lock December calls on the desktop snapshot,
+  with matched timely Surge and moves-2 forecasts. Last spot depth observation
+  strictly before origin and at most 60 seconds old. Multiply Surge odds by
+  1.5 when absolute imbalance or spread exceeds its trailing 90th percentile
+  (last 720 observations, 120 minimum). Compare probabilities on matched rows.
+  Report separately as exploratory given the short and previously seen record.
+
+**Result.** Keep adaptive-1 and current production rules. None of the new
+fixed 0.5% models cleared the research screen against Surge-1. The largest
+Brier gain was 0.89% for 1h trade flow. For the separate outside-range target,
+15m, 1h and 4h Brier losses fell 3.99%, 5.05% and 4.15% vs rolling breach
+rates. They also improved against 20% constant risk. The book overlay lost
+on four horizons and its only win had 55 observations. The 2026 breach fits
+are frozen for research only. [Methods and full results](SIGNIFICANT_MOVES.md).

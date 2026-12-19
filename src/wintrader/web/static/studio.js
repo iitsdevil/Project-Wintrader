@@ -164,6 +164,7 @@ function render(){
  if(exportURL)URL.revokeObjectURL(exportURL);
  exportURL=URL.createObjectURL(new Blob([JSON.stringify(report)],{type:"application/json"}));$("export").href=exportURL;
  scanner();portfolio();alerts();context();
+ document.dispatchEvent(new Event("studio-update"));
  if($("question").value&&$("question").dataset.topic)text("answer",explain($("question").dataset.topic));
 }
 async function refresh(){

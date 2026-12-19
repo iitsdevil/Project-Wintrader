@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Forecast Studio · Wintrader</title><link rel="stylesheet" href="/static/studio.css">
-<script defer src="/static/studio.js"></script></head><body>
+<script defer src="/static/studio.js"></script>
+<script defer src="/static/studio.moves.js"></script></head><body>
 <header><a href="/">← Wintrader</a><span id="sync" role="status">Reading recorder…</span></header>
 <main>
 <div class="row"><div><small>SPOT RESEARCH / USDT</small><h1>Forecast Studio</h1></div>
@@ -12,6 +13,22 @@
 <div id="warning" role="alert"></div>
 <div id="desk" hidden>
 <div class="metrics" id="summary"></div>
+<section id="magnitude">
+<small>HISTORICAL TEST · JAN 2025 – FEB 13, 2026</small>
+<div class="row"><h2>Significant moves</h2>
+<div class="row">
+<select aria-label="Comparison universe" id="scope"><option value="all">All three coins</option><option value="selected">Selected coin</option></select>
+<select aria-label="Alert threshold" id="policy"><option value="p90">Standard alerts</option><option value="p975">Selective alerts</option><option value="top10">Equal budget · 10%</option></select></div></div>
+<p id="sample">Loading historical forecasts…</p>
+<div class="scroll"><table><thead><tr><th>Model</th><th>Alerts</th><th>False alarms</th><th>Missed moves</th><th>Precision</th><th>Recall</th><th>Avg. precision</th><th>Brier ↓</th></tr></thead><tbody id="significant"></tbody></table></div>
+<p id="rule"></p>
+<details><summary>Inspect a past prediction</summary>
+<p id="origin"></p><input type="range" id="past-move" aria-label="Historical movement forecast" min="0" max="0" value="0">
+<div class="scroll"><table><thead><tr><th>Model</th><th>Move probability</th><th>Standard alert</th><th>Selective alert</th></tr></thead><tbody id="past-scores"></tbody></table></div>
+</details>
+<details><summary>Coin ranking, range breaks and order book</summary>
+<p id="rank-summary"></p><p id="breach-summary"></p><p id="book-summary"></p></details>
+</section>
 <section><div class="row"><h2>Forecast replay</h2><span id="legend">Mint band · 80% target &nbsp; / &nbsp; White · close &nbsp; / &nbsp; Orange · miss</span></div>
 <svg role="img" aria-label="Recorded ranges and actual closes" viewBox="0 0 900 220" id="plot"></svg>
 <input id="replay" type="range" min="0" max="0" value="0" aria-label="Inspect a settled candle"><p id="point"></p>

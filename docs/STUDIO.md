@@ -1,5 +1,9 @@
 # Forecast Studio
 
+The [significant-move study](SIGNIFICANT_MOVES.md) compares forecasts of
+absolute moves of at least 0.5% and closes outside adaptive-1. The desktop
+preview includes the historical model comparison and a per-candle replay.
+
 The [historical comparison](STUDIO_BACKTEST.md) found that the experimental
 range adjustment missed more closes than adaptive-1. Keep the published
 range as the reference. No Studio model was promoted.
