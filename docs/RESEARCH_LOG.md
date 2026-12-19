@@ -6,7 +6,7 @@ trial count.** The count matters: the Deflated Sharpe Ratio discounts a result b
 number of variants tried, so an unlogged trial makes every later result look better
 than it is.
 
-- **Trials so far: 1,562 including three prospective range comparisons.**
+- **Trials so far: 1,580 including three prospective range comparisons.**
 - **Best Deflated Sharpe Ratio so far: 0.01** (the gate is 0.5).
 - **Status: single-asset direction tuning is closed** (see "Conclusion").
 
@@ -845,3 +845,52 @@ issuance, no target leaks, no live settings, promotion or notifications.
 - Assess whether recall increases without extra false alarms on the joint
   sample and inspect trade-offs on each coin. Treat results as preliminary
   until the fixed window ends. Retain the current models throughout.
+
+### 15m missed moves and false-alarm limits
+
+Eight offline comparisons bring the count to 1,570. Inspect the two
+December 19 misses for diagnosis only. Keep the prospective trial frozen.
+Use the same two pre-lock annual folds and the original next-close event.
+Add minute ranges, recent cross-coin activity and session timing to the
+focused features. Train one tree ensemble for 0.5% and another for 0.3%
+as a proxy. Rank each 50/50 with the existing focused score. Use the
+per-coin calibration false count of the focused standard to set new
+standard levels and the same rolling P80 rule for watches.
+
+Evaluate both rankings at both tiers with and without a running constraint.
+Start each coin, year and tier at zero. Fund extra alerts only from
+previously resolved savings against the corresponding focused policy.
+Report hits and false counts, per-coin and annual changes and paired
+weekly bounds. Compare ranking at matched historical false counts as
+a diagnostic only. No threshold search or deployment.
+
+The first capped comparisons saved 82–89 standard false alerts, with
+weaker standard recall in early 2026. The hindsight ranking diagnostic
+also suggests the rolling watch threshold misses opportunities. Add six
+exploratory comparisons (1,576 total) with the same hard limit. For each
+of the three scores and two tiers, anchor a fixed threshold to calibration
+false counts. Raise it 20% at zero savings and lower it linearly to a 20%
+discount at twice the target savings (10 standard, 30 including watches).
+Use focused scores as a control. No search over parameters. Report low
+focused scores below 10% separately for diagnosis after measuring all rules.
+
+Neither new origin ranking alerted on the two cases. Separately count two
+shorter-warning comparisons (1,578 total). Retain focused P92 and rolling
+P84 at the origin, then check at minute five using a single pooled tree
+ensemble with the same split and parameters. Exclude windows that already
+touched 0.5% in either direction, including minute highs and lows. Keep
+the original closing target. Calibrate extra decisions on remaining false
+counts and enforce the same cumulative constraint. Separate on-time and
+delayed hits. These comparisons cannot establish full-horizon improvement.
+
+The broad checkpoint recovered low-score cases but reduced total hits.
+Add two exploratory comparisons (1,580 total) using the existing range
+proposals and only allowing the same minute-five check for focused scores
+below 10%. Use the same fitted trees, limits and cumulative constraint.
+Separate delayed hits and test the combined policy against the original.
+
+The [miss review](FOCUS_15M_MISSES.md) found 36 more hits with 123 fewer
+false alerts for the capped range watches. The selective checkpoint gained
+55 with 77 fewer false alerts, including 38 hits with shorter warning.
+Neither case was recovered. The recall gains remain uncertain. Keep the
+prospective trial, recorder, adaptive-1 and all existing defaults unchanged.
