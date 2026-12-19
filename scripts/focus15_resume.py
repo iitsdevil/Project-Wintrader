@@ -1,13 +1,34 @@
-"""Windows sign-in entry point. Resume only the existing desktop forward trial."""
+"""Windows sign-in entry point for previously registered desktop trials."""
 
 from __future__ import annotations
 
 import logging
 import os
 import sqlite3
+import subprocess
 import time
 from contextlib import closing
 from pathlib import Path
+
+
+def resume_shadow(root):
+    database = root / "data/focus15-shadow.sqlite"
+    out = root / "reports/focus15-shadow"
+    if not database.is_file() or (out / "stop").exists():
+        return
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+        row = db.execute("SELECT finish FROM trial WHERE id=1").fetchone()
+        if not row or (
+            time.time() >= row[0]
+            and not db.execute("""
+            SELECT 1 FROM issued LEFT JOIN outcomes USING(origin,pair)
+            WHERE outcomes.origin IS NULL LIMIT 1""").fetchone()
+        ):
+            return
+    subprocess.Popen(
+        [str(root / ".venv/Scripts/pythonw.exe"), "-B", "scripts/focus15_shadow.py", "resume"],
+        cwd=root,
+    )
 
 
 def resume():
@@ -18,6 +39,11 @@ def resume():
     from focus15_forward import DB, NAMES, OUT, STOP, check_branch, exclusive, publish, run, version
 
     check_branch()
+    try:
+        resume_shadow(root)
+    except (OSError, sqlite3.Error):
+        # A missing dependency or damaged secondary ledger must never block the original.
+        logging.getLogger(__name__).exception("Could not resume the separate shadow trial")
     if not DB.is_file() or STOP.exists():
         return
     OUT.mkdir(parents=True, exist_ok=True)

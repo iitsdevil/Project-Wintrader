@@ -6,7 +6,7 @@ trial count.** The count matters: the Deflated Sharpe Ratio discounts a result b
 number of variants tried, so an unlogged trial makes every later result look better
 than it is.
 
-- **Trials so far: 1,580 including three prospective range comparisons.**
+- **Trials so far: 1,584 including three prospective range comparisons.**
 - **Best Deflated Sharpe Ratio so far: 0.01** (the gate is 0.5).
 - **Status: single-asset direction tuning is closed** (see "Conclusion").
 
@@ -894,3 +894,21 @@ false alerts for the capped range watches. The selective checkpoint gained
 55 with 77 fewer false alerts, including 38 hits with shorter warning.
 Neither case was recovered. The recall gains remain uncertain. Keep the
 prospective trial, recorder, adaptive-1 and all existing defaults unchanged.
+
+### Prospective capped 15m range and order flow
+
+Four comparisons bring the count to 1,584. Start a separate 56-day desktop
+ledger on the next UTC quarter after registration. Compare capped range
+with focused, and capped range plus market depth and trade imbalance with
+both, at standard and inclusive watch tiers. Retain the per-coin cumulative
+limit for both challengers against focused. Freeze the 2026 artifacts.
+Use the same three pairs, ten-second deadline, 0.5% next-close event and
+matched rows. No retrospective issuance or tuning. Monitor coverage,
+recovered and lost hits, recall, precision, accuracy and false alarms.
+Report the complete sample and the subset with usable live inputs.
+
+Use a minute of public spot top-20 depth and aggressive quote volume,
+ending four seconds before the origin. Compare pressure on the two sides
+and raise risk when persistent book pressure agrees with executed flow.
+Discount conflicting signals. Revert to the range score on missing data.
+No direction bets, notifications, trading or changes to the frozen test.

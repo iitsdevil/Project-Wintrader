@@ -1,0 +1,102 @@
+# 15-minute capped range and order flow trial
+
+Open **15m Shadow Test.cmd** in the desktop project and choose 1 for
+the local [scorecard](../reports/focus15-shadow/index.html). Choose 2
+to start or resume, or 3 to stop this worker and preserve its ledger.
+The existing **15m Forward Test.cmd** controls the original study separately.
+
+The desktop worker registered a fixed 56-day comparison for December 19,
+2026 at 22:15 UTC through February 13, 2027 at 22:15 UTC. Keep the desktop
+checkout on `codex/wintrader-studio`. The existing per-user sign-in
+launcher also resumes an already registered shadow study, unless stopped
+or complete. No additional Windows task or shortcut is needed. The two
+workers use separate processes, locks, databases and output directories.
+The new worker reads the existing minute cache at startup, maintains its
+own history in memory and never saves over the original cache.
+
+## What the rows mean
+
+All three methods forecast an absolute change of at least 0.5% from one
+15-minute close to the next on Binance spot BTCUSDT, SOLUSDT and JUPUSDT.
+They predict movement size. An alert makes no claim about direction.
+The research worker cannot trade or send live alerts.
+
+- **Focus** repeats the existing per-coin detector in the same process
+  as the challengers so every comparison uses the same bars.
+- **Range** uses the frozen [historical candidate](FOCUS_15M_MISSES.md).
+  Its score averages Focus and the range classifier. The standard
+  cutoffs are copied from the 2026 replay. Watch levels use the 80th
+  percentile of 1,344 earlier scores for that coin.
+- **Pressure** adjusts Range using current depth and executed trades,
+  retaining the Range cutoffs. The adjustment is a fixed experimental
+  ranking rule. Its score has no established probability calibration.
+- A suffix of **_watch** includes standard decisions. Compare each
+  tier separately. Each challenger maintains its own cumulative
+  false-alarm limit against Focus by coin and tier. Both start at zero.
+  A skipped false alert gives one unit of allowance. Additional
+  alerts reserve a unit immediately and a correct call refunds it.
+  Savings and refunds are usable two origins later, after settlement.
+  Standard decisions must also pass the watch limit. These rules can
+  block an above-threshold score, particularly early in the trial.
+  A single day or a subset of forecasts may still have more false alerts.
+
+## Timing and input quality
+
+The worker uses the public [Binance spot WebSocket streams](https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md).
+It keeps a short in-memory window and saves aggregated observations for
+issued forecasts only. Partial depth provides the best 20 price levels
+on each side. Each receipt yields two signed balances of quote value,
+one over five levels and one over 20. The book signal averages these
+balances across snapshots and depths. Positive means more bid depth.
+
+Aggregate trades use price times quantity. The buyer being the maker
+means aggressive selling. Flow is aggressive buys less aggressive sells
+divided by total quote value. Its magnitude is scaled by the smaller of
+one and the number of aggregate trades divided by 20. For book and flow
+values B and F, add the following to the Range score's log odds.
+
+```text
+0.85 * B * F + 0.25 * (abs(B) + abs(F) - 0.5)
+```
+
+The 60-second window ends four seconds before the origin. Depth uses
+receipt times. Trades need an execution in the window and receipt
+before the cutoff. The worker freezes this sample before the close,
+rejects crossed or unordered books and reconnects with fresh buffers.
+At least 45 snapshots, no gap over four seconds, at least three trades
+and no detected sequence gap are required. Sparse markets may often
+fall back. On missing inputs Pressure uses the Range score. Their
+alert decisions can still differ because their balances are independent.
+
+Only complete three-coin predictions recorded within ten seconds of
+the boundary count. A missed origin stays missing. Only a pending
+outcome can be recovered at its exact target close. Never patch the
+frozen model files during a trial. The worker checks the protocol
+fingerprint and branch and refuses to mix versions.
+
+## Interpreting the results
+
+Use the **All** sample for overall performance and **Feed** for the
+same observations restricted to usable depth and trades. Compare
+Pressure with Range to measure incremental value. Recovered and lost
+events in both rows are relative to Focus. Inspect each coin and the
+combined results. Fewer false alarms alone can result from suppressing
+alerts. Review recall, precision, missed moves and false counts together.
+A small number of events cannot establish an improvement. Candle-only
+archives cannot reproduce these spot execution and depth windows.
+
+The scorecard refreshes every 30 seconds and shows the last update time.
+If the timestamp stops advancing, check the worker log. The live preview
+uses a rolling window and can differ from the frozen decision inputs.
+
+| Desktop file | Purpose |
+|---|---|
+| `data/focus15-shadow.sqlite` | Append-only registration, issued calls, signals and outcomes |
+| `reports/focus15-shadow/status.json` | Process, heartbeat, coverage, missing slots and preview |
+| `reports/focus15-shadow/metrics.csv` | Matched totals by coin, model, tier and input coverage |
+| `reports/focus15-shadow/daily.csv` | Settled results by UTC forecast date, coin and model |
+| `reports/focus15-shadow/worker.log` | Timing and connection diagnostics |
+| `results/focus15-shadow/` | Frozen model and calibration levels |
+
+Only code, documentation, tests and frozen artifacts belong in Git.
+The evolving ledger and reports remain local to the desktop project.
