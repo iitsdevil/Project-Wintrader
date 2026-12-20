@@ -980,3 +980,48 @@ alarm constraint against Range watches. Start with zero savings, reserve
 immediately and release savings only after two slots and actual settlement.
 Report blocked proposals, missing checks, lead time and incremental hits
 and false alarms separately. No direct notifications or trading.
+
+### Earlier and later movement checks
+
+Add 12 exploratory watch comparisons (1,607 total) before scoring. Compare
+15 seconds, 30 seconds and both on top of the synchronized proposals. Test
+minute two, minute three and both with a pooled classifier. Test BTC and JUP
+specialists separately, both with pooled SOL, that combination plus the early
+checks, the latter with a daily reset, and a recorded-depth BTC overlay on
+the combination with early checks. These are research decisions only.
+
+Reuse the original 2025 and partial 2026 evaluation rows, training strictly
+before November of the previous year. Use earlier scores only for rolling
+ranks. Compare checks using genuine one-second Binance spot bars on every
+13th UTC day from Jan 4, 2025 through Feb 13, 2026, and on the first 40
+matched desktop intervals from Dec 20, 2026 at 11:15 UTC. The latter windows
+were previously reviewed and are diagnostic. Only they have recorded
+Pressure decisions, depth and executed quote flow. Do not invent depth.
+
+Score the original 15-minute close once. Exclude coins already touching
+either threshold at a recheck. Reserve against every available inclusive
+reference per coin and fold, starting at zero. Charge extra calls immediately
+and delay credits two slots. Keep all running trials and served defaults frozen.
+
+The first 12 candidates lost too many origin hits or tied the recorded
+Synchronized result. Add four exploratory follow-ups (1,611 total).
+Keep smoothed origin proposals with stronger price confirmation, or
+combine the prior rolling and frozen Range cutoffs geometrically and
+adjust the threshold from 110% to 75% as the minimum unspent allowance
+rises from zero to 24. Compare this adjustment alone, with a daily reset,
+and with early checks. Reuse the same splits and caps. This is development
+on previously examined windows, with no independent selection claim.
+
+The adaptive rule missed an initial JUP hit shared by all references
+in the recorded sample. Add two sensitivity checks (1,613 total) preserving
+unanimous initial watches in the cumulative and daily adaptive rules. Only
+use the references available at issuance. The recorded hit motivated this
+check and is not independent evidence.
+
+The [checkpoint replay](FOCUS_15M_CHECKPOINTS.md) found 294 net additional
+hits with 1,252 fewer false alarms for the adaptive watch threshold versus
+Synchronized. It increased false alarms on 140 UTC dates and lost one
+hit in the 120-row recorded sample. The unanimous version gained 245
+historical hits and saved 26 false alarms while tying the recorded result.
+No candidate improved capture in the four-way sample. Keep the trials
+and live policy unchanged.

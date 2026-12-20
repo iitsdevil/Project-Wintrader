@@ -7,6 +7,9 @@ by coin for Focus, Range, Pressure and Synchronized. Choose **5** for the matche
 comparison and separate 14-minute warnings. Registered trials resume at Windows
 sign-in unless stopped or complete.
 
+See the [offline 15-minute warning backtests](docs/FOCUS_15M_CHECKPOINTS.md)
+for earlier and later checks, per-coin results and the daily false-alarm tradeoff.
+
 Launch **Preview Forecast Studio.cmd** on Windows. Open [Forecast Studio](http://127.0.0.1:8796/studio)
 for live scorecards, price-range replay, movement research, market scanning,
 portfolio stress tests and local alerts. See [Studio operations and evaluation](docs/STUDIO.md).
@@ -29,7 +32,7 @@ Design and data-flow diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   [docs/model_cards/MODEL_CARD.md](docs/model_cards/MODEL_CARD.md).
 - **No trading edge.** No model beats the baselines after costs. Every served forecast
   says so in the API, the CLI and the dashboard.
-- **Research:** 1,595 trials including prospective comparisons, logged in
+- **Research:** 1,613 trials including prospective comparisons, logged in
   [docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md). Single-asset direction tuning is closed
   and blocked by `research.allow_single_asset_direction_tuning: false`. Append every
   new experiment and its trial count to that log.
