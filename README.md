@@ -2,6 +2,7 @@
 
 Open **15m Forward Test.cmd** for the [desktop-only forward trial](docs/FOCUS_15M_FORWARD.md).
 Open **15m Shadow Test.cmd** for the [separate capped range and order flow comparison](docs/FOCUS_15M_SHADOW.md).
+Choose **4** for daily per-coin reports comparing Focus, Range and Pressure.
 Its sign-in shortcut resumes the tracker after reboot. Choose **4** to see
 daily accuracy, false alarms and missed moves for each model.
 

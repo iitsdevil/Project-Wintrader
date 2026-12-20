@@ -6,6 +6,7 @@ import time
 from html import escape
 
 import pandas as pd
+import shadow_daily
 from focus15_report import daily, stamp, write
 
 from wintrader.surge import PAIRS
@@ -79,6 +80,7 @@ def publish(db, out, stream, status, detail):
     scores = results(db)
     write(out / "metrics.csv", scores.to_csv(index=False))
     write(out / "daily.csv", daily(db))
+    shadow_daily.update(db, out, now, write)
     last = pd.read_sql_query(
         """SELECT pair,model,round(probability,5) AS score,
         threshold,alert,round(issued-origin,3) AS delay_s,usable FROM issued
@@ -107,6 +109,7 @@ def publish(db, out, stream, status, detail):
     border-collapse:collapse}}th,td{{text-align:right;padding:10px;border-bottom:1px solid #25405d}}
     th,a,b{{color:#69e3c3}}tr:hover{{background:#1a3757}}</style>
     <b>WINTRADER &nbsp; / &nbsp; DESKTOP RESEARCH</b><h1>15-minute breakout study</h1>
+    <a href="daily/index.html">Daily comparisons by coin →</a>
     <p>{escape(status)} {escape(detail)} · {stamp(now)} · Next origin {data["next"] or "—"}<br>
     {stamp(start)} to {stamp(end)} · No notifications or trades</p>
     <b>{settled} settled &nbsp; {n - settled} pending &nbsp; {data["missed"]} missed forecasts
@@ -123,5 +126,5 @@ def publish(db, out, stream, status, detail):
     <p>Rolling preview. Positive values indicate bid depth or aggressive buying.
     Book uses 20 levels and near uses five. Each decision saves its own input window.</p>
     <section>{table(ready[cols])}</section>
-    <p><a href="metrics.csv">Metrics</a> · <a href="daily.csv">Daily results</a></p></html>"""
+    <p><a href="metrics.csv">Metrics</a> · <a href="daily.csv">Daily CSV</a></p></html>"""
     write(out / "index.html", page)

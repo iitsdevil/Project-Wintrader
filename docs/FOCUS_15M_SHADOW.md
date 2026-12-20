@@ -3,6 +3,7 @@
 Open **15m Shadow Test.cmd** in the desktop project and choose 1 for
 the local [scorecard](../reports/focus15-shadow/index.html). Choose 2
 to start or resume, or 3 to stop this worker and preserve its ledger.
+Choose 4 for the [latest daily comparison](../reports/focus15-shadow/daily/index.html).
 The existing **15m Forward Test.cmd** controls the original study separately.
 
 The desktop worker registered a fixed 56-day comparison for December 19,
@@ -76,6 +77,32 @@ fingerprint and branch and refuses to mix versions.
 
 ## Interpreting the results
 
+### Daily reports
+
+The comparison worker generates a dated HTML report and a matching CSV
+for each UTC forecast day. Open **Browse report dates** on the latest
+report to review prior days. Times refer to the start of each forecast.
+For example, a 23:45 call that settles at midnight belongs to the previous
+day. A day stays open for late outcomes, and the worker rebuilds missing
+reports when it restarts. The first and last dates cover partial days.
+
+Each report compares Focus, Range and Pressure for BTC, SOL and JUP
+and pools the counts across coins. The event list shows the actual move,
+the detectors that caught it and whether Pressure used order flow.
+The standard table and inclusive watch table overlap. Read them
+separately. A dash means a rate has no eligible observations.
+Use the settled count to judge how much evidence supports the rates.
+Missing forecasts are gaps in monitoring and missed moves are settled
+significant events that did not trigger an alert.
+
+The daily CSV includes settled, pending and missing counts, accuracy,
+hits, misses, false alerts, recall, precision and false-positive rates.
+The two focused comparison columns show the advantage of Focus relative
+to that row's detector, in accuracy percentage points and false alarms
+avoided. Pressure coverage counts are repeated for the same coin and day.
+
+### Live scorecard
+
 Use the **All** sample for overall performance and **Feed** for the
 same observations restricted to usable depth and trades. Compare
 Pressure with Range to measure incremental value. Recovered and lost
@@ -95,6 +122,7 @@ uses a rolling window and can differ from the frozen decision inputs.
 | `reports/focus15-shadow/status.json` | Process, heartbeat, coverage, missing slots and preview |
 | `reports/focus15-shadow/metrics.csv` | Matched totals by coin, model, tier and input coverage |
 | `reports/focus15-shadow/daily.csv` | Settled results by UTC forecast date, coin and model |
+| `reports/focus15-shadow/daily/` | Latest comparison plus dated HTML and CSV reports |
 | `reports/focus15-shadow/worker.log` | Timing and connection diagnostics |
 | `results/focus15-shadow/` | Frozen model and calibration levels |
 

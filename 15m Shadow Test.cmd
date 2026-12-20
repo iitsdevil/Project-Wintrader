@@ -6,9 +6,11 @@ echo.
 echo 1  Open scorecard
 echo 2  Start or resume the shadow worker
 echo 3  Stop only the shadow worker
-echo 4  Exit
-choice /C 1234 /N /M "Select 1-4 "
-if errorlevel 4 exit /b 0
+echo 4  Open daily comparisons by coin
+echo 5  Exit
+choice /C 12345 /N /M "Select 1-5 "
+if errorlevel 5 exit /b 0
+if errorlevel 4 goto daily
 if errorlevel 3 goto stop
 if errorlevel 2 goto resume
 if not exist "reports\focus15-shadow\index.html" (
@@ -17,6 +19,14 @@ if not exist "reports\focus15-shadow\index.html" (
     exit /b 1
 )
 start "" "reports\focus15-shadow\index.html"
+exit /b 0
+:daily
+if not exist "reports\focus15-shadow\daily\index.html" (
+    echo Daily reports appear once the trial begins.
+    pause
+    exit /b 1
+)
+start "" "reports\focus15-shadow\daily\index.html"
 exit /b 0
 :resume
 powershell.exe -NoProfile -Command "Start-Process -FilePath '.venv\Scripts\pythonw.exe' -ArgumentList '-B scripts/focus15_shadow.py run' -WorkingDirectory (Get-Location).Path -WindowStyle Hidden"
