@@ -28,7 +28,7 @@ Design and data-flow diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   [docs/model_cards/MODEL_CARD.md](docs/model_cards/MODEL_CARD.md).
 - **No trading edge.** No model beats the baselines after costs. Every served forecast
   says so in the API, the CLI and the dashboard.
-- **Research:** 1,584 trials including prospective comparisons, logged in
+- **Research:** 1,593 trials including prospective comparisons, logged in
   [docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md). Single-asset direction tuning is closed
   and blocked by `research.allow_single_asset_direction_tuning: false`. Append every
   new experiment and its trial count to that log.
@@ -397,3 +397,5 @@ See [breakout direction and alert coverage](docs/BREAKOUT_DIRECTION.md) for the 
 See the [15-minute focused replay](docs/FOCUS_15M.md) for the false alarm and conditional direction comparisons. Existing defaults remain in place.
 The [December miss review](docs/FOCUS_15M_MISSES.md) covers two missed moves,
 the per-coin false-alarm limit and the separate five-minute recheck.
+The [BTC and SOL drop review](docs/FOCUS_15M_DROPS.md) compares the three
+detectors, a one-minute recheck and daily versus cumulative false-alarm limits.

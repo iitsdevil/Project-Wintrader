@@ -6,7 +6,7 @@ trial count.** The count matters: the Deflated Sharpe Ratio discounts a result b
 number of variants tried, so an unlogged trial makes every later result look better
 than it is.
 
-- **Trials so far: 1,584 including three prospective range comparisons.**
+- **Trials so far: 1,593 including three prospective range comparisons.**
 - **Best Deflated Sharpe Ratio so far: 0.01** (the gate is 0.5).
 - **Status: single-asset direction tuning is closed** (see "Conclusion").
 
@@ -912,3 +912,50 @@ ending four seconds before the origin. Compare pressure on the two sides
 and raise risk when persistent book pressure agrees with executed flow.
 Discount conflicting signals. Revert to the range score on missing data.
 No direction bets, notifications, trading or changes to the frozen test.
+
+### December BTC and SOL drops
+
+Six exploratory comparisons bring the count to 1,590. Keep the frozen
+trials intact. Inspect the December 20 joint move for diagnosis only.
+Use the two original annual development folds, the same 0.5% absolute
+next-close event and the existing Range training parameters. Report
+downside hits separately. Neither December prices nor the shadow
+signals enter training or calibration.
+
+- At both tiers, test a 50/50 blend of Range and an event classifier
+  with signed multi-scale taker flow, movement and peer activity.
+  Match calibration quiet counts for standard alerts and use prior
+  rolling P80 for watches.
+- Separately test a minute-one recheck with 14 minutes remaining,
+  unrestricted and requiring at least two coins moving the same way
+  beyond their own trailing 90th percentile of absolute one-minute
+  returns over the prior hour. Retain initial Range proposals above
+  105% of each effective cutoff. Exclude rechecks that already touched
+  either event boundary. Set late-score thresholds from remaining
+  calibration false counts. No parameter sweep.
+- Count proposed and constrained results. Fund additional alerts from
+  settled false alarms saved against capped Range in the same coin,
+  fold and tier. Check cumulative counts against both Range and Focus.
+  Show gains and losses with paired weekly bounds. Compare Pressure
+  on actual recorded observations only. No historical depth substitution.
+
+The initial rechecks lost too many original hits. Add two exploratory
+watch-only comparisons (1,592 total). Protect all capped Range standard
+alerts. For the remaining watches use the geometric mean of the previous
+14- and 56-day P80 scores, with the same minimum history of 120 bars.
+Compare that rule alone and with a one-minute recheck when all three
+coins exceed their own prior-hour P90 in the same direction. Skip any
+already touched target. Retain the Range cumulative cap and report
+unconstrained proposals separately. No per-coin tuning.
+
+The three-coin recheck reduced cumulative false alarms but increased
+them on 215 of 409 UTC dates. Add one stricter control (1,593 total)
+that resets each coin's allowance to zero every UTC day. Use identical
+watch proposals, with no changes to scores or qualification criteria.
+
+The [BTC and SOL drop review](FOCUS_15M_DROPS.md) found 67 more hits,
+including 63 more drops, with 94 fewer cumulative false alarms for
+the three-coin recheck. The daily reset lost 507 hits versus Range.
+Both proposals at 03:01 were blocked by the zero starting allowance.
+Leave all running models and trials unchanged. These exploratory
+results need validation on independent observations.
