@@ -1,10 +1,11 @@
 # Wintrader
 
 Open **15m Forward Test.cmd** for the [desktop-only forward trial](docs/FOCUS_15M_FORWARD.md).
-Open **15m Shadow Test.cmd** for the [separate capped range and order flow comparison](docs/FOCUS_15M_SHADOW.md).
-Choose **4** for daily per-coin reports comparing Focus, Range and Pressure.
-Its sign-in shortcut resumes the tracker after reboot. Choose **4** to see
-daily accuracy, false alarms and missed moves for each model.
+Open **15m Shadow Test.cmd** for the [four-detector desktop study](docs/FOCUS_15M_SHADOW.md).
+Choose **4** for daily accuracy, significant moves caught and missed, and false alarms
+by coin for Focus, Range, Pressure and Synchronized. Choose **5** for the matched
+comparison and separate 14-minute warnings. Registered trials resume at Windows
+sign-in unless stopped or complete.
 
 Launch **Preview Forecast Studio.cmd** on Windows. Open [Forecast Studio](http://127.0.0.1:8796/studio)
 for live scorecards, price-range replay, movement research, market scanning,
@@ -28,7 +29,7 @@ Design and data-flow diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   [docs/model_cards/MODEL_CARD.md](docs/model_cards/MODEL_CARD.md).
 - **No trading edge.** No model beats the baselines after costs. Every served forecast
   says so in the API, the CLI and the dashboard.
-- **Research:** 1,593 trials including prospective comparisons, logged in
+- **Research:** 1,595 trials including prospective comparisons, logged in
   [docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md). Single-asset direction tuning is closed
   and blocked by `research.allow_single_asset_direction_tuning: false`. Append every
   new experiment and its trial count to that log.

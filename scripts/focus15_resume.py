@@ -31,6 +31,31 @@ def resume_shadow(root):
     )
 
 
+def resume_sync(root):
+    database = root / "data/focus15-sync.sqlite"
+    source = root / "data/focus15-shadow.sqlite"
+    if not database.is_file() or not source.is_file():
+        return
+    if any(
+        (root / "reports" / name / "stop").exists() for name in ("focus15-sync", "focus15-shadow")
+    ):
+        return
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+        row = db.execute("SELECT finish FROM registration WHERE id=1").fetchone()
+        if not row:
+            return
+        if time.time() >= row[0]:
+            db.execute("ATTACH DATABASE ? AS shadow", (source.as_uri() + "?mode=ro",))
+            if not db.execute("""
+                SELECT 1 FROM initial LEFT JOIN shadow.outcomes o USING(origin,pair)
+                WHERE o.origin IS NULL LIMIT 1""").fetchone():
+                return
+    subprocess.Popen(
+        [str(root / ".venv/Scripts/pythonw.exe"), "-B", "scripts/focus15_sync.py", "resume"],
+        cwd=root,
+    )
+
+
 def resume():
     root = Path(__file__).resolve().parents[1]
     head = root / ".git/HEAD"
@@ -44,6 +69,10 @@ def resume():
     except (OSError, sqlite3.Error):
         # A missing dependency or damaged secondary ledger must never block the original.
         logging.getLogger(__name__).exception("Could not resume the separate shadow trial")
+    try:
+        resume_sync(root)
+    except (OSError, sqlite3.Error):
+        logging.getLogger(__name__).exception("Could not resume the synchronized detector")
     if not DB.is_file() or STOP.exists():
         return
     OUT.mkdir(parents=True, exist_ok=True)

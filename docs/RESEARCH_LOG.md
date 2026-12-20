@@ -6,7 +6,7 @@ trial count.** The count matters: the Deflated Sharpe Ratio discounts a result b
 number of variants tried, so an unlogged trial makes every later result look better
 than it is.
 
-- **Trials so far: 1,593 including three prospective range comparisons.**
+- **Trials so far: 1,595 including three prospective range comparisons.**
 - **Best Deflated Sharpe Ratio so far: 0.01** (the gate is 0.5).
 - **Status: single-asset direction tuning is closed** (see "Conclusion").
 
@@ -959,3 +959,24 @@ the three-coin recheck. The daily reset lost 507 hits versus Range.
 Both proposals at 03:01 were blocked by the zero starting allowance.
 Leave all running models and trials unchanged. These exploratory
 results need validation on independent observations.
+
+### Synchronized watches on fresh 15-minute forecasts
+
+Two prospective comparisons bring the count to 1,595. Register before
+the first common quarter-hour and stop with the existing shadow study.
+Compare the synchronized policy at issuance and with the minute-one
+check against Range, using Focus and Pressure as additional references.
+Score the same coins and origins. Do not backfill forecasts or tune
+thresholds. Keep the two existing trials and the served defaults frozen.
+
+Preserve Range standard alerts. Compare the Range score with the geometric
+mean of its prior 14- and 56-day P80 levels, using available post-lock
+history and at least 120 prior scores. Recheck once after one minute.
+Require all three changes to exceed their own trailing 60-minute absolute
+P90 in the same direction. Exclude coins that touched either 0.5% boundary.
+Record only additional warnings. Allow ten seconds at each issuance time.
+Keep the original next-quarter target and the per-coin cumulative false
+alarm constraint against Range watches. Start with zero savings, reserve
+immediately and release savings only after two slots and actual settlement.
+Report blocked proposals, missing checks, lead time and incremental hits
+and false alarms separately. No direct notifications or trading.

@@ -1,9 +1,13 @@
-# 15-minute capped range and order flow trial
+# 15-minute comparison of Focus, Range, Pressure and Synchronized
 
 Open **15m Shadow Test.cmd** in the desktop project and choose 1 for
 the local [scorecard](../reports/focus15-shadow/index.html). Choose 2
 to start or resume, or 3 to stop this worker and preserve its ledger.
 Choose 4 for the [latest daily comparison](../reports/focus15-shadow/daily/index.html).
+Choose 5 for the [matched four-model report](../reports/focus15-sync/index.html).
+Options 6 and 7 start or stop the synchronized worker only. It requires the shadow
+worker for new forecasts and outcomes. To pause both, stop 7 then 3. Restart
+2 before 6. The sign-in launcher respects both stop flags.
 The existing **15m Forward Test.cmd** controls the original study separately.
 
 The desktop worker registered a fixed 56-day comparison for December 19,
@@ -15,9 +19,54 @@ workers use separate processes, locks, databases and output directories.
 The new worker reads the existing minute cache at startup, maintains its
 own history in memory and never saves over the original cache.
 
+## Fourth detector and 14-minute warnings
+
+The synchronized worker joined on December 20, 2026 at 11:15 UTC and ends
+with the shadow trial. It reads the shadow database in read-only mode.
+It records decisions in `data/focus15-sync.sqlite`. Earlier scores help
+set thresholds only. No earlier forecasts enter the matched comparison.
+
+1. **At the quarter-hour** the detector preserves Range standard alerts.
+   Its watch cutoff is the geometric mean of the 80th percentiles of the
+   last 1,344 and 5,376 prior Range scores per coin. Shorter histories
+   use the scores available, with at least 120 required.
+2. **One minute later** the worker checks the closed Binance spot candles.
+   All three coins must move in the same direction and each absolute
+   return must exceed its own 90th percentile over the prior 60 minutes.
+   A coin qualifies only if it had no initial watch and its first-minute
+   high and low stayed strictly inside the ±0.5% boundaries.
+3. **At the original quarter-hour target** the same close determines
+   all outcomes. Both decision windows allow up to 10 seconds of delay.
+   The actual time remaining appears in the warning metrics. Late or
+   incomplete checks stay missing. The initial decision still counts.
+
+Both stages share a per-coin allowance starting at zero. Skipping a
+Range watch that proves false earns one extra call. An additional call
+reserves one unit immediately. Correct calls refund it. Credits require
+settlement and a two-interval delay. This limits cumulative false alarms
+against Range watches on the matched sample. Daily counts may differ.
+Blocked proposals never count as issued alerts.
+
+The daily page keeps the original three-detector history alongside a
+matched table starting from the first common forecast. **Synchronized**
+shows the initial call. **Sync + recheck** counts each coin and interval
+once. **Additional 14-minute warnings** scores only eligible settled
+rechecks. Its misses exclude coins that already had an alert or touched
+the boundary. Daily files use the UTC date of the forecast start.
+
+The four-model CSV contains standard, watch, additional and combined
+rows by coin and overall. Under `reports/focus15-sync/`, see
+`daily/YYYY-MM-DD.csv` for each day, `metrics.csv` for cumulative
+counts and `decisions.csv` for timestamps, thresholds, proposals,
+allowances, warnings and outcomes. `warnings.csv` lists only issued
+14-minute warnings with UTC timestamps, lead seconds and outcomes.
+Times in the decision log are Unix
+seconds. Check `status.json` and `worker.log` for freshness and gaps.
+The existing three-detector CSV keeps its full-day sample.
+
 ## What the rows mean
 
-All three methods forecast an absolute change of at least 0.5% from one
+All four methods forecast an absolute change of at least 0.5% from one
 15-minute close to the next on Binance spot BTCUSDT, SOLUSDT and JUPUSDT.
 They predict movement size. An alert makes no claim about direction.
 The research worker cannot trade or send live alerts.

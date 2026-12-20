@@ -113,6 +113,35 @@ def render(page, day, dates):
     )
 
 
+def include_sync(html, folder, date):
+    source = folder / f"{date}.json"
+    if not source.is_file():
+        return html
+    try:
+        from sync_report import panels
+
+        info = json.loads(source.read_text(encoding="utf8"))
+        if info["date"] != date:
+            raise ValueError("Mismatched synchronized report date")
+        extra = (
+            f"<section><h2>Matched comparison</h2><p>{int(info['pending'])} pending · "
+            f"{int(info['missing'])} missing forecasts · "
+            f"{int(info['missed_checks'])} missed checks · "
+            f"{int(info['warnings'])} additional warnings issued</p>"
+            f'<div class="strip"><a href="../../focus15-sync/daily/{date}.html">Check details</a>'
+            f'<a href="../../focus15-sync/daily/{date}.csv" download>Four-model CSV</a>'
+            "</div></section>"
+            + panels(info)
+            + "<section><h2>Original three detectors · full day</h2>"
+            "<p>Includes any intervals before the fourth detector joined.</p></section>"
+        )
+        anchor = "<section><h2>Standard alerts</h2>"
+        return html.replace(anchor, extra + anchor, 1)
+    except (ImportError, OSError, KeyError, TypeError, ValueError):
+        logging.exception("Could not include synchronized daily comparison")
+        return html
+
+
 def publish(db, out, now, write):
     start, end = db.execute("SELECT start,finish FROM trial").fetchone()
     if now < start:
@@ -122,9 +151,12 @@ def publish(db, out, now, write):
     if folder.resolve() != folder:
         raise ValueError("Redirected report folder")
     marker = folder / "generation.json"
+    sync = out.parent / "focus15-sync" / "daily"
+    latest = sync / "index.html"
     key = json.dumps(
         [
             os.getpid(),
+            latest.stat().st_mtime_ns if latest.is_file() else 0,
             min(now, end) // DAY,
             (min(now, end) - 10) // STEP,
             now >= end,
@@ -140,6 +172,7 @@ def publish(db, out, now, write):
     for day in days:
         date = day["date"]
         html = render(template, day, dates if date == dates[0] else [date])
+        html = include_sync(html, sync, date)
         for suffix, body in (("html", html), ("csv", csv_text(day["rows"]))):
             path = folder / f"{date}.{suffix}"
             if not path.exists() or path.read_text(encoding="utf8") != body:
