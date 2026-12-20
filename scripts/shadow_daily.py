@@ -142,6 +142,30 @@ def include_sync(html, folder, date):
         return html
 
 
+def include_variants(html, folder, date):
+    source = folder / f"{date}.json"
+    if not source.is_file():
+        return html
+    try:
+        from variant_report import panels
+
+        info = json.loads(source.read_text(encoding="utf8"))
+        if info["date"] != date:
+            raise ValueError("Mismatched seven-detector date")
+        base = f"../../focus15-variants/daily/{date}"
+        extra = (
+            f'<div class="strip"><a href="{base}.html">Seven-detector details</a>'
+            f'<a download href="{base}.csv">Seven-model CSV</a></div>'
+            + panels(info)
+            + "<section><h2>Earlier trials · longer samples</h2>"
+            "<p>These comparisons include intervals before the three variants joined.</p></section>"
+        )
+        return html.replace("<section>", extra + "<section>", 1)
+    except (ImportError, OSError, KeyError, TypeError, ValueError):
+        logging.exception("Could not include seven-detector daily comparison")
+        return html
+
+
 def publish(db, out, now, write):
     start, end = db.execute("SELECT start,finish FROM trial").fetchone()
     if now < start:
@@ -153,10 +177,13 @@ def publish(db, out, now, write):
     marker = folder / "generation.json"
     sync = out.parent / "focus15-sync" / "daily"
     latest = sync / "index.html"
+    variants = out.parent / "focus15-variants" / "daily"
+    seven = variants / "index.html"
     key = json.dumps(
         [
             os.getpid(),
             latest.stat().st_mtime_ns if latest.is_file() else 0,
+            seven.stat().st_mtime_ns if seven.is_file() else 0,
             min(now, end) // DAY,
             (min(now, end) - 10) // STEP,
             now >= end,
@@ -173,6 +200,7 @@ def publish(db, out, now, write):
         date = day["date"]
         html = render(template, day, dates if date == dates[0] else [date])
         html = include_sync(html, sync, date)
+        html = include_variants(html, variants, date)
         for suffix, body in (("html", html), ("csv", csv_text(day["rows"]))):
             path = folder / f"{date}.{suffix}"
             if not path.exists() or path.read_text(encoding="utf8") != body:

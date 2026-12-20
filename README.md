@@ -1,10 +1,11 @@
 # Wintrader
 
 Open **15m Forward Test.cmd** for the [desktop-only forward trial](docs/FOCUS_15M_FORWARD.md).
-Open **15m Shadow Test.cmd** for the [four-detector desktop study](docs/FOCUS_15M_SHADOW.md).
+Open **15m Shadow Test.cmd** for the [seven-detector desktop study](docs/FOCUS_15M_SHADOW.md).
 Choose **4** for daily accuracy, significant moves caught and missed, and false alarms
-by coin for Focus, Range, Pressure and Synchronized. Choose **5** for the matched
-comparison and separate 14-minute warnings. Registered trials resume at Windows
+by coin. Choose **8** for Focus, Range, Pressure, Synchronized, Adaptive threshold,
+Unanimous alert and Early checks on the same intervals. Choose **5** for the
+earlier four-model comparison and 14-minute warnings. Registered trials resume at Windows
 sign-in unless stopped or complete.
 
 See the [offline 15-minute warning backtests](docs/FOCUS_15M_CHECKPOINTS.md)
@@ -32,7 +33,7 @@ Design and data-flow diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   [docs/model_cards/MODEL_CARD.md](docs/model_cards/MODEL_CARD.md).
 - **No trading edge.** No model beats the baselines after costs. Every served forecast
   says so in the API, the CLI and the dashboard.
-- **Research:** 1,613 trials including prospective comparisons, logged in
+- **Research:** 1,616 trials including prospective comparisons, logged in
   [docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md). Single-asset direction tuning is closed
   and blocked by `research.allow_single_asset_direction_tuning: false`. Append every
   new experiment and its trial count to that log.

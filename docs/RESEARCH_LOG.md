@@ -1025,3 +1025,19 @@ hit in the 120-row recorded sample. The unanimous version gained 245
 historical hits and saved 26 false alarms while tying the recorded result.
 No candidate improved capture in the four-way sample. Keep the trials
 and live policy unchanged.
+
+### Prospective comparison of seven movement detectors
+
+Add three forward comparisons (1,616 total) on the desktop. Freeze the
+adaptive threshold, unanimous alert and early check variants from the
+[checkpoint replay](FOCUS_15M_CHECKPOINTS.md). Register before the next UTC
+quarter and stop with the existing synchronized trial. Count each settled
+coin interval once. Compare watches including later warnings against
+Focus, Range, Pressure and Synchronized on those same quarters only.
+
+Keep four independent allowances per coin and candidate starting at zero.
+Reserve for each missing reference at issue time. Release savings after
+two quarters and confirmed settlement. Preserve the original 15-minute
+close. Use only public closed candles, with a ten-second deadline for each
+stage. No backfill. Count missed checks separately. Compare recall, hits,
+misses, false alarms, accuracy and warning timing. No production changes.

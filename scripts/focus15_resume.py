@@ -56,6 +56,30 @@ def resume_sync(root):
     )
 
 
+def resume_variants(root):
+    trials = ("focus15-shadow", "focus15-sync", "focus15-variants")
+    if any((root / "reports" / trial / "stop").exists() for trial in trials):
+        return
+    if not all((root / "data" / f"{trial}.sqlite").is_file() for trial in trials):
+        return
+    path = root / "data/focus15-variants.sqlite"
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        row = db.execute("SELECT finish FROM protocol WHERE id=1").fetchone()
+        if not row:
+            return
+        if time.time() >= row[0]:
+            source = root / "data/focus15-shadow.sqlite"
+            db.execute("ATTACH DATABASE ? AS shadow", (source.as_uri() + "?mode=ro",))
+            if not db.execute("""
+                SELECT 1 FROM calls LEFT JOIN shadow.outcomes o USING(origin,pair)
+                WHERE delay=0 AND o.origin IS NULL LIMIT 1""").fetchone():
+                return
+    subprocess.Popen(
+        [str(root / ".venv/Scripts/pythonw.exe"), "-B", "scripts/focus15_variants.py", "resume"],
+        cwd=root,
+    )
+
+
 def resume():
     root = Path(__file__).resolve().parents[1]
     head = root / ".git/HEAD"
@@ -73,6 +97,10 @@ def resume():
         resume_sync(root)
     except (OSError, sqlite3.Error):
         logging.getLogger(__name__).exception("Could not resume the synchronized detector")
+    try:
+        resume_variants(root)
+    except (OSError, sqlite3.Error):
+        logging.getLogger(__name__).exception("Could not resume the three watch variants")
     if not DB.is_file() or STOP.exists():
         return
     OUT.mkdir(parents=True, exist_ok=True)

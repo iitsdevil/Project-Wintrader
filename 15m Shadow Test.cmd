@@ -10,9 +10,15 @@ echo 4  Open daily comparisons by coin
 echo 5  Open the four-model comparison and 14-minute warnings
 echo 6  Start or resume the synchronized detector
 echo 7  Stop only the synchronized detector
-echo 8  Exit
-choice /C 12345678 /N /M "Select 1-8 "
-if errorlevel 8 exit /b 0
+echo 8  Open all seven detectors and warning timing
+echo R  Start or resume the three new variants
+echo S  Stop only the three new variants
+echo X  Exit
+choice /C 12345678RSX /N /M "Select 1-8, R, S or X "
+if errorlevel 11 exit /b 0
+if errorlevel 10 goto variantstop
+if errorlevel 9 goto variantrun
+if errorlevel 8 goto variants
 if errorlevel 7 goto syncstop
 if errorlevel 6 goto syncrun
 if errorlevel 5 goto sync
@@ -78,5 +84,33 @@ pause
 exit /b 0
 :syncfailed
 echo Check reports\focus15-sync\worker.log
+pause
+exit /b 1
+:variants
+if not exist "reports\focus15-variants\index.html" goto variantfailed
+start "" "reports\focus15-variants\index.html"
+exit /b 0
+:variantrun
+if not exist "data\focus15-shadow.sqlite" goto needshadow
+if exist "reports\focus15-shadow\stop" goto needshadow
+if not exist "data\focus15-sync.sqlite" goto needsync
+if exist "reports\focus15-sync\stop" goto needsync
+powershell.exe -NoProfile -Command "Start-Process -FilePath '.venv\Scripts\pythonw.exe' -ArgumentList '-B scripts/focus15_variants.py run' -WorkingDirectory (Get-Location).Path -WindowStyle Hidden"
+if errorlevel 1 goto variantfailed
+echo Start requested. Check reports\focus15-variants\status.json in a minute.
+pause
+exit /b 0
+:needsync
+echo Start the synchronized worker with option 6 first.
+pause
+exit /b 1
+:variantstop
+".venv\Scripts\python.exe" -B scripts\focus15_variants.py stop
+if errorlevel 1 goto variantfailed
+echo Stop requested. Saved forecasts are preserved.
+pause
+exit /b 0
+:variantfailed
+echo Check reports\focus15-variants\worker.log or start with option R.
 pause
 exit /b 1

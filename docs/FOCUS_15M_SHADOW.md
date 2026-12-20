@@ -1,4 +1,4 @@
-# 15-minute comparison of Focus, Range, Pressure and Synchronized
+# Seven 15-minute movement detectors on the desktop
 
 Open **15m Shadow Test.cmd** in the desktop project and choose 1 for
 the local [scorecard](../reports/focus15-shadow/index.html). Choose 2
@@ -6,8 +6,12 @@ to start or resume, or 3 to stop this worker and preserve its ledger.
 Choose 4 for the [latest daily comparison](../reports/focus15-shadow/daily/index.html).
 Choose 5 for the [matched four-model report](../reports/focus15-sync/index.html).
 Options 6 and 7 start or stop the synchronized worker only. It requires the shadow
-worker for new forecasts and outcomes. To pause both, stop 7 then 3. Restart
-2 before 6. The sign-in launcher respects both stop flags.
+worker for new forecasts and outcomes. Choose **8** for the
+[seven-detector comparison](../reports/focus15-variants/index.html).
+Use **R** or **S** to resume or stop only the three new variants.
+To pause the entire comparison, stop S then 7 then 3. Restart 2, 6 and R
+in that order. The Windows sign-in launcher respects all three stop flags
+and requires both reference trials for the variants.
 The existing **15m Forward Test.cmd** controls the original study separately.
 
 The desktop worker registered a fixed 56-day comparison for December 19,
@@ -18,6 +22,58 @@ or complete. No additional Windows task or shortcut is needed. The two
 workers use separate processes, locks, databases and output directories.
 The new worker reads the existing minute cache at startup, maintains its
 own history in memory and never saves over the original cache.
+
+## Seven-way comparison on fresh forecasts
+
+The three variants joined on December 20, 2026 at 22:00 UTC and end with
+the existing trial on February 13, 2027 at 22:15 UTC. The
+[daily report](../reports/focus15-variants/daily/index.html) compares the
+same starts for all seven. The earlier three- and four-detector histories
+retain their original start dates. The wider watch tier includes standard
+alerts. An interval counts once per coin and model, at the earliest issued
+alert. Pending results are excluded from accuracy and false alarms.
+
+- **Adaptive threshold** uses the Range score and the geometric mean of
+  its standard and smoothed thresholds, scaled from 110% down to 75%
+  as the smallest allowance grows from zero to 24. Range standard calls
+  automatically qualify as proposals. A synchronized first-minute move
+  of at least 0.15% locally can add a warning. The pooled classifiers check
+  again after two and three minutes using their frozen 2026 models.
+- **Unanimous alert** runs the same policy and keeps an initial call if
+  all four references issued watches at the start.
+- **Early checks** adds 15- and 30-second observations to Adaptive threshold.
+  It requires all three coins to exceed their trailing volatility thresholds
+  in the same direction and the local move to reach at least 0.10%.
+  It uses closed one-second Binance spot candles. See the
+  [offline study](FOCUS_15M_CHECKPOINTS.md) for the full rules.
+
+The three variants start with zero allowance. Each has separate balances
+against each of the four reference models for each coin. Any additional
+alert needs one available unit for every reference that has yet to alert.
+A blocked proposal is not a warning. The worker credits a skipped false
+alarm or refunds a correct extra call only after two quarters and actual
+settlement. A later Synchronized warning cannot pay for an earlier call.
+This limit covers cumulative false alarms on common forecasts. Daily
+counts can be higher. Prices, checks and outcomes never enter the live app.
+
+All variants use the original quarter-hour close, even when warning
+later. A recheck is ineligible after either 0.5% boundary has already been
+touched. Each stage has a ten-second recording deadline. A missed initial
+batch is excluded for all seven. A missed recheck leaves previous decisions
+in place. Each completed recheck counts once per coin across the variants.
+The timing table separates initial alerts from warnings with at most
+14m45s, 14m30s, 14m, 13m or 12m remaining. The warning log gives actual
+lead time. The daily files follow the UTC date of forecast issuance.
+
+The independent worker stores its protocol and decisions in
+`data/focus15-variants.sqlite`. Both reference databases are attached
+read-only. In `reports/focus15-variants/`, `metrics.csv` and
+`daily/YYYY-MM-DD.csv` contain overall and per-coin results. In
+`decisions.csv` a model column is blank for no alert, zero for an initial
+alert or the number of seconds to the first qualifying checkpoint.
+`mask` uses bits 0–5 for completed checks at 0, 15, 30, 60, 120 and 180
+seconds. `warnings.csv` records later warnings and outcomes separately.
+`status.json` and `worker.log` show heartbeat and timing.
 
 ## Fourth detector and 14-minute warnings
 
