@@ -1,0 +1,14 @@
+sample,fold,source,n,drops
+seven,seven,none,4,0
+seven,seven,taker_5m,5,1
+four,four,depth_and_trades,9,0
+four,four,none,9,3
+four,four,taker_5m,22,3
+sample,2025,none,73,3
+sample,2025,taker_5m,2615,370
+sample,2026,none,39,1
+sample,2026,taker_5m,345,55
+full,2025,none,885,41
+full,2025,taker_5m,34154,5094
+full,2026,none,570,41
+full,2026,taker_5m,3653,535

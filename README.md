@@ -10,6 +10,8 @@ sign-in unless stopped or complete.
 
 See the [offline 15-minute warning backtests](docs/FOCUS_15M_CHECKPOINTS.md)
 for earlier and later checks, per-coin results and the daily false-alarm tradeoff.
+The [downside study](docs/FOCUS_15M_DOWNSIDE.md) compares drop warnings against
+all seven on shared observations and tests per-coin false-alarm limits.
 
 Launch **Preview Forecast Studio.cmd** on Windows. Open [Forecast Studio](http://127.0.0.1:8796/studio)
 for live scorecards, price-range replay, movement research, market scanning,
@@ -33,7 +35,7 @@ Design and data-flow diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   [docs/model_cards/MODEL_CARD.md](docs/model_cards/MODEL_CARD.md).
 - **No trading edge.** No model beats the baselines after costs. Every served forecast
   says so in the API, the CLI and the dashboard.
-- **Research:** 1,616 trials including prospective comparisons, logged in
+- **Research:** 1,628 trials including prospective comparisons, logged in
   [docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md). Single-asset direction tuning is closed
   and blocked by `research.allow_single_asset_direction_tuning: false`. Append every
   new experiment and its trial count to that log.

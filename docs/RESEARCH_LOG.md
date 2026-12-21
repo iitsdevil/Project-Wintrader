@@ -6,14 +6,15 @@ trial count.** The count matters: the Deflated Sharpe Ratio discounts a result b
 number of variants tried, so an unlogged trial makes every later result look better
 than it is.
 
-- **Trials so far: 1,595 including three prospective range comparisons.**
+- **Trials so far: 1,628 including prospective comparisons.**
 - **Best Deflated Sharpe Ratio so far: 0.01** (the gate is 0.5).
 - **Status: single-asset direction tuning is closed** (see "Conclusion").
 
 A *trial* is one traded variant of a model or rule on one asset and horizon, evaluated
 after costs on development data. Reference rows that repeat an already-counted variant
-are not counted twice. All studies ran on development data only (before 2026-02-14);
-the final-test holdout (2026-02-14 to 2026-11-15) has never been evaluated.
+are not counted twice. Later studies also report desktop observations
+after the locked period. The final-test holdout (2026-02-14 to 2026-11-15)
+has never been evaluated.
 
 ## What was tried
 
@@ -1041,3 +1042,33 @@ two quarters and confirmed settlement. Preserve the original 15-minute
 close. Use only public closed candles, with a ten-second deadline for each
 stage. No backfill. Count missed checks separately. Compare recall, hits,
 misses, false alarms, accuracy and warning timing. No production changes.
+
+### Downside risk and earlier confirmation
+
+Add eleven offline policies (1,627 total) before scoring. Test a negative
+close classifier at issuance, then at closed minutes, two-of-three
+confirmation, a confidence-based allowance rule, additional JUP liquidity
+inputs and their combined minute policy. Test 45 seconds and 90 seconds
+separately and together, then all stages with cumulative or UTC-day
+allowances. Use the previous annual folds, 32-day sample, earlier 40
+recorded quarters and the first nine settled seven-detector quarters.
+Keep these windows separate and do not tune on the recorded misses.
+
+Require a 0.5% decline at the original close. Count quiet false alarms
+and all non-drop calls separately. Cap both against every available
+reference for each coin with two-slot settlement. Never credit a later
+warning early or recheck a touched boundary. Use real seconds only.
+Pressure is available only on recorded windows. Preserve the live trials.
+
+After the first replay, add one sensitivity test (1,628 total) for
+confidence with a UTC-day reset on the full minute archive. The initial
+cumulative version sometimes had more quiet alarms on individual days.
+Keep the thresholds fixed. Treat inactive volume as neutral sell share
+and expose qualifying proposals even when zero allowance blocks them.
+
+The [downside study](FOCUS_15M_DOWNSIDE.md) gained 551 net drop hits
+with 60 fewer quiet alarms and 1,252 fewer non-drop alerts against
+Adaptive threshold in development. Resetting confidence limits daily
+lost 651 hits versus Adaptive. The seven-way sample missed all three
+drops after the limits, including two flagged before the boundary.
+Keep all candidates offline.
