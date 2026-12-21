@@ -1,5 +1,6 @@
 """Closed spot seconds for the downside replay. No access to live services or ledgers."""
 
+import argparse
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
@@ -13,8 +14,13 @@ CACHE = Path("reports/downside")
 OUT = Path("results/downside")
 FIRST = 1797804000
 LAST = FIRST + 9 * 900
-WINDOWS = {"four": (START, STOP), "seven": (FIRST, LAST)}
+WINDOWS = {"four": (START, STOP), "seven": (FIRST, LAST), "followup": (LAST, 1797843600)}
 SPAN = 190
+
+
+def origins(name):
+    # No desktop calls at 04:00 UTC. Never reconstruct unissued forecasts.
+    return [t for t in range(*WINDOWS[name], 900) if t != 1797825600]
 
 
 def checked(x, origin, n, scale):
@@ -41,7 +47,7 @@ def fetch(job):
         return
     if day in WINDOWS:
         parts = []
-        for t in range(*WINDOWS[day], 900):
+        for t in origins(day):
             params = dict(
                 symbol=p, interval="1s", startTime=t * 1000, endTime=(t + SPAN) * 1000 - 1, limit=SPAN
             )
@@ -60,8 +66,12 @@ def fetch(job):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--followup", action="store_true")
+    args = parser.parse_args()
     CACHE.mkdir(parents=True, exist_ok=True)
-    jobs = [(p, d) for d in ("seven", "four", *DAYS) for p in PAIRS]
+    days = ("followup",) if args.followup else ("seven", "four", *DAYS)
+    jobs = [(p, d) for d in days for p in PAIRS]
     with ThreadPoolExecutor(3) as pool:
         for n, _ in enumerate(pool.map(fetch, jobs), 1):
             if n % 12 == 0 or n in (3, 6, len(jobs)):

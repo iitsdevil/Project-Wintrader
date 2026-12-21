@@ -161,7 +161,7 @@ def test_metrics_distinguish_rallies_and_late_crossings(rules):
     assert stats["movement_accuracy"] == 0.75 and stats["drop_accuracy"] == 0.5
 
 
-@pytest.mark.parametrize(("sample", "n"), [("four", 120), ("seven", 27)])
+@pytest.mark.parametrize(("sample", "n"), [("four", 120), ("seven", 27), ("followup", 102)])
 def test_published_replay_matches_calls(rules, sample, n):
     from downside_inputs import ALL
 

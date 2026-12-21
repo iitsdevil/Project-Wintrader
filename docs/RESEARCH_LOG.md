@@ -1072,3 +1072,11 @@ Adaptive threshold in development. Resetting confidence limits daily
 lost 651 hits versus Adaptive. The seven-way sample missed all three
 drops after the limits, including two flagged before the boundary.
 Keep all candidates offline.
+
+Reuse the same twelve policies and saved 2026 classifiers on the next
+34 complete quarters through December 21 at 09:00 UTC, starting from
+zero allowance and skipping the unissued 04:00 quarter. Evaluate all
+seven recorded comparators. No refit, tuning or new policies.
+All missed the nine drops with one quiet alarm each. Combined with the
+45-second check proposed warnings for five drops and five quiet closes.
+The cap blocked five hits and four extra quiet calls.

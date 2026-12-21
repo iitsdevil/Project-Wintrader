@@ -2,9 +2,9 @@
 
 **Confidence caught 551 more drops than Adaptive threshold in the historical replay.**
 It reduced quiet alarms by 60 and alerts on all non-drops by 1,252. The totals
-improved on BTC, SOL and JUP. The strongest check against using it live is
-the first nine quarters shared by all seven trackers. All seven and every
-new policy missed all three drops there. Keep the new rules offline.
+improved on BTC, SOL and JUP. The two seven-way windows tell a different
+story. All seven and every new policy missed all 12 drops across 129
+matched coin intervals. Keep the new rules offline.
 
 A **drop** closes at least 0.5% below the original price after 15 minutes.
 A **quiet alarm** ends inside ±0.5%. **Non-drop alerts** include quiet alarms
@@ -58,6 +58,34 @@ The windows overlap or use different reference sets and must stay separate.
   December 20 at 22:00 through the December 21 00:15 UTC close.
   All seven reference decisions came from the desktop ledgers.
   All candidate decisions in this study are retrospective.
+
+## Follow-up with the same models
+
+The next [102 matched observations](../results/downside/followup.csv)
+cover December 21 from 00:15 to the 09:00 UTC close. No tracker issued
+at 04:00 for any coin. The replay skips those three rows. It starts
+with zero allowance, loads the saved 2026 classifiers and keeps all
+cutoffs unchanged. These are simulated calls on later observations.
+
+**Each of the seven references and twelve guarded candidates missed all
+nine drops.** Every policy had one quiet alarm on BTC. There was no prior
+false alarm that a candidate had avoided to offset an additional alert.
+This is a limitation in quiet periods even after multiple hours of data.
+
+| Coin | Drops missed by each policy | Quiet alarms per policy | Combined +45s proposals on drops | Combined +45s proposals on quiet intervals |
+|---|---:|---:|---:|---:|
+| BTC | 2 | 1 | 2 | 4 |
+| SOL | 4 | 0 | 2 | 0 |
+| JUP | 3 | 0 | 1 | 1 |
+| Total | 9 | 1 | 5 | 5 |
+
+Of the five potential hits, three came at 45 seconds, one at 60 seconds
+and one at 180 seconds. The limit blocked all five and four additional
+quiet alarms. Enabling every stage produced the same five potential hits
+with nine quiet proposals. The [call log](../results/downside/followup_calls.csv)
+shows each proposal and decision. [JUP coverage](../results/downside/followup_jup.csv)
+was 18 of 34 by taker volume, with no usable full book. The later window
+does not support loosening the limits or promoting the downside policy.
 
 ## Which historical gains matter?
 
@@ -136,7 +164,7 @@ any stage. None of these known misses is an independent validation case.
    JUP flow scales the score by one minus a quarter of the signed flow.
    Combined minutes applies all three changes. Subminute checks require
    two-coin confirmation and a local fall of at least 0.1% times the
-   square root of elapsed seconds divided by 30. The flow-adjusted ratio
+   square root of (elapsed seconds / 30). The flow-adjusted ratio
    of the fall to that minimum must pass the confidence cutoff. All stages
    includes checks at 15, 30, 45 and 90 seconds plus the four minute stages.
 4. For JUP, blend trade imbalance with near and wider book imbalance when
@@ -186,7 +214,7 @@ the original trial ledgers, archived minute bars, the earlier drop study and
 the matching desktop minute snapshot. The first command downloads missing
 public Binance spot candles. Seconds, fitted trees, risk scores and detailed
 historical decisions stay under the ignored `reports/downside` directory.
-Only the summaries and two short call logs are versioned. The scripts
+Only the summaries and three short call logs are versioned. The scripts
 do not change any live settings, workers, schedules or trial records.
 
 ```powershell
@@ -194,5 +222,7 @@ $env:PYTHONPATH = "$PWD\src"
 & .venv\Scripts\python.exe -B scripts/downside_data.py
 & .venv\Scripts\python.exe -B scripts/downside_models.py
 & .venv\Scripts\python.exe -B scripts/downside_replay.py
+& .venv\Scripts\python.exe -B scripts/downside_data.py --followup
+& .venv\Scripts\python.exe -B scripts/downside_replay.py --followup
 & .venv\Scripts\python.exe -B -m pytest tests/test_downside.py
 ```

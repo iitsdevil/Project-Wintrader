@@ -3,16 +3,18 @@
 import numpy as np
 import pandas as pd
 from checkpoint_models import CUT, MIN, STEP, load_minutes, panels, positions
-from downside_data import CACHE, LAST, PAIRS, START
+from downside_data import CACHE, LAST, PAIRS, START, WINDOWS, origins
 from focus15_review import fit
 
 
-def recent():
-    start = pd.Timestamp(START, unit="s", tz="UTC") - 2 * STEP - 60 * MIN
-    end = pd.Timestamp(LAST, unit="s", tz="UTC")
+def recent(followup=False):
+    lo, hi = WINDOWS["followup"] if followup else (START, LAST)
+    start = pd.Timestamp(lo, unit="s", tz="UTC") - 2 * STEP - 60 * MIN
+    end = pd.Timestamp(hi, unit="s", tz="UTC")
+    prefix = "followup-" if followup else ""
     out = {}
     for p in PAIRS:
-        path = CACHE / f"minutes-{p}.parquet"
+        path = CACHE / f"{prefix}minutes-{p}.parquet"
         if not path.exists():
             m = pd.read_parquet(f"reports/focus15-forward/{p}.parquet").loc[start:end]
             if not m.index.equals(pd.date_range(start, end, freq=MIN)):
@@ -21,6 +23,21 @@ def recent():
             path.with_suffix(".tmp").replace(path)
         out[p] = pd.read_parquet(path)
     return out
+
+
+def predict_followup(minutes):
+    import lightgbm as lgb
+
+    index = pd.to_datetime(origins("followup"), unit="s", utc=True)
+    for delay in range(4):
+        model = lgb.Booster(model_file=str(CACHE / f"2026-down-{delay}.txt"))
+        blocks = features(minutes, index, delay)
+        scores = {}
+        for pair, x in blocks.items():
+            if not np.isfinite(x.to_numpy()).all():
+                raise ValueError("Missing followup features")
+            scores[pair] = model.predict(x, validate_features=True, num_threads=2)
+        pd.DataFrame(scores, index=index).to_parquet(CACHE / f"followup-risk-{delay}.parquet")
 
 
 def features(minutes, index, delay):

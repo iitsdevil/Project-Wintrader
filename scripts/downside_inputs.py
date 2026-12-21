@@ -11,7 +11,7 @@ from checkpoint_data import CACHE as PRIOR
 from checkpoint_inputs import ro
 from checkpoint_models import MIN, STEP
 from checkpoint_rules import NEVER
-from downside_data import CACHE, DAYS, PAIRS, SPAN, WINDOWS
+from downside_data import CACHE, DAYS, PAIRS, SPAN, WINDOWS, origins
 from variant_report import rows
 from variant_trial import MODELS, REFS
 
@@ -28,7 +28,7 @@ def references(sample):
         for name, source in (("shadow", "shadow"), ("synced", "sync")):
             db.execute(f"ATTACH DATABASE ? AS {name}", (ro(source),))
         db.execute("PRAGMA query_only=ON")
-        if sample == "seven":
+        if sample in ("seven", "followup"):
             d = pd.DataFrame([x for x in rows(db) if start <= x["origin"] < stop])
             if not d["mask"].eq(63).all():
                 raise ValueError("Missing live check")
@@ -41,20 +41,22 @@ def references(sample):
         source = pd.read_sql_query(
             """SELECT i.origin,i.pair,i.level,i.price,o.received,
             o.event observed,s.payload
-            FROM synced.initial i JOIN shadow.outcomes o USING(origin,pair)
+            FROM synced.initial i JOIN synced.recheck r USING(origin,pair)
+            JOIN shadow.outcomes o USING(origin,pair)
             JOIN shadow.signals s USING(origin,pair)
             WHERE i.origin>=? AND i.origin<? ORDER BY i.origin""",
             db,
             params=(start, stop),
         )
-    if len(source) != 3 * (stop - start) // 900 or (source.received >= source.origin + 1800).any():
+    if len(source) != 3 * len(origins(sample)) or (source.received >= source.origin + 1800).any():
         raise ValueError("Missing or delayed settlement")
     source.index = pd.to_datetime(source.origin, unit="s", utc=True)
     frames = []
     for p in PAIRS:
         part = d.loc[d.pair == p].copy()
         ref = source.loc[source.pair == p]
-        if not ref.index.equals(part.index):
+        expected = pd.to_datetime(origins(sample), unit="s", utc=True)
+        if not ref.index.equals(part.index) or not ref.index.equals(expected):
             raise ValueError("Recorded time mismatch")
         np.testing.assert_array_equal(part.event, ref.observed)
         part["smooth_level"] = ref.level
@@ -142,7 +144,7 @@ def inputs(raw, minutes, stream, tag, subminute):
     year = 2026 if is_recent else tag
     original = None if is_recent else pd.read_parquet(f"reports/drop-review/{year}.parquet")
     limits = json.loads(Path(f"results/drop-review/limits-{year}.json").read_text())
-    suffix = "recent" if is_recent else year
+    suffix = "followup" if tag == "followup" else ("recent" if is_recent else year)
     risks = {n: pd.read_parquet(CACHE / f"{suffix}-risk-{n}.parquet") for n in range(4)}
     index = raw.loc[raw.pair == PAIRS[0]].index
     frames = {}

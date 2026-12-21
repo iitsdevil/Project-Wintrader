@@ -1,12 +1,14 @@
 """Compare the same quarter-hour closes. References keep their actual issue stages."""
 
+import argparse
+
 import numpy as np
 import pandas as pd
 from checkpoint_models import load_minutes
 from checkpoint_rules import NEVER
 from downside_data import CACHE, OUT, WINDOWS
 from downside_inputs import ALL, STAGES, inputs, references
-from downside_models import recent
+from downside_models import predict_followup, recent
 from downside_rules import EARLY_RULES, MINUTE_RULES, allocate, strengths
 
 
@@ -137,11 +139,17 @@ def report(frame, key):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--followup", action="store_true")
+    args = parser.parse_args()
     OUT.mkdir(exist_ok=True, parents=True)
     quality = []
-    for key in ("seven", "four", "sample", "full"):
+    samples = ("followup",) if args.followup else ("seven", "four", "sample", "full")
+    for key in samples:
         historical = key not in WINDOWS
-        minutes = load_minutes(False) if historical else recent()
+        minutes = load_minutes(False) if historical else recent(args.followup)
+        if args.followup:
+            predict_followup(minutes)
         raw, signal = references(key)
         pieces = []
         for tag in [2025, 2026] if historical else [key]:
@@ -161,7 +169,7 @@ def main():
                             )
                         )
         report(pd.concat(pieces), key)
-    save("jup_coverage", pd.DataFrame(quality))
+    save("followup_jup" if args.followup else "jup_coverage", pd.DataFrame(quality))
 
 
 if __name__ == "__main__":
