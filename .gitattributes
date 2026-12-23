@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# Saved LightGBM models store byte sizes, so Windows line endings make them unreadable.
+results/**/*.txt text eol=lf
