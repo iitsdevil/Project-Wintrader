@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daily performance · 15m tracker</title>
+<style>
+:root{color-scheme:dark;--bg:#091521;--panel:#102130;--line:#294254;--muted:#acc2d1;--green:#89ebc2}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:#f1f6fb;font:15px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1190px;margin:auto;padding:32px clamp(14px,4vw,48px)}
+header,nav,.row{display:flex;align-items:center;gap:14px;justify-content:space-between;flex-wrap:wrap}
+nav{margin-bottom:30px}a{color:var(--green);text-underline-offset:4px}small{letter-spacing:.13em;color:var(--green);font-weight:650}
+h1,h2{margin:4px 0;line-height:1.2;letter-spacing:-.025em}h1{font-size:clamp(25px,4vw,37px)}h2{font-size:20px}
+p,span,label{color:var(--muted)}p{margin:10px 0 16px}select{font:inherit;color:inherit;background:#162d40;border:1px solid var(--line);border-radius:8px;padding:9px 12px}
+section,.tile{border-radius:14px;background:var(--panel);padding:20px;border:1px solid var(--line)}
+section{margin-top:18px}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.tile{display:grid;gap:4px;font-size:14px}.tile b{font-size:26px;color:var(--green)}
+.scroll{overflow:auto;margin-top:18px}table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:14px}
+th,td{text-align:right;border-bottom:1px solid var(--line);padding:10px}
+th{font-size:12px;color:#b5cddc}th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:var(--panel)}
+.focus td{background:#123538;color:var(--green)}
+#summary{font-weight:550;color:#dce8ee}footer{font-size:13px;margin-top:20px;color:var(--muted)}
+@media(max-width:780px){.grid{grid-template-columns:1fr 1fr;gap:8px}.tile,section{padding:12px}.tile{font-size:13px}.tile b{font-size:22px}td,th{padding:9px 7px}main{padding:18px 12px}.row{gap:6px}}
+@media print{body{background:white;color:black}*{color:black!important;background:white!important}nav{display:none}.scroll{overflow:visible}td,th{font-size:10px;padding:3px}}
+</style></head>
+<body><main>
+<nav><a id="home" href="../index.html">← Forward test</a><a href="index.html">Latest daily report</a><a id="csv">Download CSV</a></nav>
+<header><div><small>WINTRADER / 15M FORWARD TEST</small><h1>Daily performance</h1></div>
+<div class="row"><select id="day" aria-label="UTC forecast date"></select>
+<select id="coin" aria-label="Coin"><option value="all">All three coins</option><option>BTCUSDT</option><option>SOLUSDT</option><option>JUPUSDT</option></select></div></header>
+<p id="coverage"></p>
+<div class="grid" id="cards"></div>
+<section><h2>Standard alerts</h2>
+<p id="summary"></p>
+<div class="scroll"><table id="standard"></table></div></section>
+<section><h2>Including watches</h2><p id="watches"></p>
+<div class="scroll"><table id="wide"></table></div></section>
+<footer>Each coin counts once per forecast interval. The target is a move of at least 0.5% at the next close. Only settled forecasts count toward scores. Accuracy includes correct quiet calls. False positive rate is the share of quiet closes that triggered alerts. Precision is the share of alerts that hit. Recall is the share of significant moves caught. A dash means no observations qualify. Daily results can be volatile.</footer>
+</main>
+<script>
+const data=__DAILY_DATA__;
+const {day,names,dates}=data, el=id=>document.getElementById(id);
+const pct=x=>x==null?"—":(100*x).toFixed(2)+"%";
+const number=x=>x==null?"—":x.toLocaleString("en-US");
+if(location.protocol!=="file:")el("home").href="/forward-15m";
+el("csv").href=day.date+".csv";el("csv").download=day.date+".csv";
+for(const d of dates)el("day").add(new Option(d+" UTC",d));
+el("day").value=day.date;
+el("day").onchange=()=>location.assign(el("day").value+".html#"+el("coin").value);
+document.title=day.date+" · 15m daily performance";
+function compare(other,label){
+ if(!other.settled)return "Waiting for settled forecasts.";
+ const gain=other.focused_accuracy_gain_pp, avoided=other.focused_false_alarms_avoided;
+ const acc=Math.abs(gain)<.0001?"the same accuracy":Math.abs(gain).toFixed(2)+" percentage points "+(gain>0?"higher":"lower")+" accuracy";
+ const fp=avoided===0?"the same number of false alarms":Math.abs(avoided)+(avoided>0?" fewer":" more")+" false alarms";
+ return "Compared with "+label+", the focused detector had "+acc+" and "+fp+".";
+}
+function table(id,rows){
+ const t=el(id); t.replaceChildren();
+ const head=t.createTHead().insertRow();
+ for(const v of ["Model","Accuracy","False alarms","False positive rate","Alerts","Hits","Missed","Precision","Recall"]){
+   const th=document.createElement("th");th.textContent=v;head.append(th);
+ }
+ const body=t.createTBody();
+ for(const r of rows){
+   const tr=body.insertRow();
+   if(r.model.startsWith("focus"))tr.className="focus";
+   for(const v of [names[r.model],pct(r.accuracy),number(r.false_alerts),pct(r.false_rate),number(r.alerts),number(r.hits),number(r.missed),pct(r.precision),pct(r.recall)])tr.insertCell().textContent=v;
+ }
+}
+function show(){
+ const scope=el("coin").value,rows=day.rows.filter(r=>r.pair===scope),get=m=>rows.find(r=>r.model===m);
+ const f=get("focus");
+ el("coverage").textContent=day.date+" UTC · "+day.state+" · "+number(f.settled)+" settled · "+number(f.pending)+" pending · "+number(f.missing_slots)+" missed slots · "+number(day.scheduled*(scope==="all"?3:1))+" scheduled for the day";
+ el("cards").replaceChildren();
+ for(const [label,value,note] of [["Focused accuracy",pct(f.accuracy),"Standard alerts"],["False alarms",number(f.false_alerts),number(f.alerts)+" settled alerts"],["Significant moves",number(f.events),number(f.hits)+" caught"],["Recall",pct(f.recall),number(f.missed)+" moves missed"]]){
+   const box=document.createElement("div");box.className="tile";
+   for(const [tag,v] of [["span",label],["b",value],["span",note]]){const n=document.createElement(tag);n.textContent=v;box.append(n)}
+   el("cards").append(box);
+ }
+ el("summary").textContent=compare(get("surge"),"Surge-1")+(f.settled&&!f.events?" No significant moves settled in this sample.":"");
+ el("watches").textContent=compare(get("blend_watch"),"the previous watch rule");
+ table("standard",rows.filter(r=>!r.model.endsWith("_watch")));
+ table("wide",rows.filter(r=>r.model.endsWith("_watch")));
+}
+if([...el("coin").options].some(o=>o.value===location.hash.slice(1)))el("coin").value=location.hash.slice(1);
+el("coin").onchange=()=>{location.hash=el("coin").value;show()};
+show();
+if(day.state!=="Closed" || location.pathname.endsWith("index.html"))setTimeout(()=>location.reload(),60000);
+</script></body></html>

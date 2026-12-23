@@ -1,4 +1,4 @@
-"""HTTP API: /predict/{symbol}, /health, /models.
+"""HTTP API: /predict/{symbol}, /risk/{symbol}, /health, /models.
 
 Forecasts are probabilities with uncertainty, never certainties, and every response
 says which model version produced it, whether that model passed the forecast-quality
@@ -16,10 +16,11 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
-from wintrader import ops, registry
+from wintrader import ops, registry, risk, web
 from wintrader.config import AppConfig
 from wintrader.data.ohlcv import timeframe_to_timedelta
 from wintrader.serve import service
+from wintrader.serve.availability import UNAVAILABLE
 from wintrader.store import ParquetStore
 from wintrader.store.base import Store, dataset_id
 
@@ -27,7 +28,7 @@ from wintrader.store.base import Store, dataset_id
 class Contribution(BaseModel):
     feature: str
     contribution: float  # to the log-odds of "up"; positive pushes P(up) higher
-    value: float
+    value: float | None
 
 
 class ModelInfo(BaseModel):
@@ -72,6 +73,8 @@ def create_app(cfg: AppConfig, store: Store | None = None) -> FastAPI:
     app = FastAPI(title="Wintrader", version="0.1.0",
                   description="Probabilistic crypto forecasts. Not financial advice.")
 
+    web.mount(app, cfg, store, _resolve_symbol)
+
     @app.get("/predict/{symbol}", response_model=Prediction)
     def predict(symbol: str, horizon: str = Query("4h")) -> dict[str, Any]:
         sym = _resolve_symbol(cfg, symbol)
@@ -79,10 +82,20 @@ def create_app(cfg: AppConfig, store: Store | None = None) -> FastAPI:
             raise HTTPException(404, f"unknown horizon {horizon!r}; "
                                      f"available: {cfg.production.horizons}")
         pred, why = service.latest_prediction(cfg, store, sym, horizon)
-        if pred is None and why == "no prediction logged yet" and cfg.serving.compute_on_request:
-            service.predict_symbol(cfg, store, sym, [horizon], only_due=False)
+        if pred is None and why == service.NO_PREDICTION and cfg.serving.compute_on_request:
+            refusals: dict[tuple[str, str], str] = {}
+            service.predict_symbol(cfg, store, sym, [horizon], only_due=False, refusals=refusals)
             pred, why = service.latest_prediction(cfg, store, sym, horizon)
+            if pred is None and why == service.NO_PREDICTION and refusals:
+                versions = registry.alias_versions(cfg, sym, horizon)
+                role = (
+                    registry.CHAMPION if versions[registry.CHAMPION] is not None
+                    else registry.CANDIDATE
+                )
+                why = refusals.get((horizon, role), why)
         if pred is None:
+            if why.startswith(UNAVAILABLE):
+                raise HTTPException(503, {"error": why})
             versions = registry.alias_versions(cfg, sym, horizon)
             detail: dict[str, Any] = {"error": why}
             candidate = versions[registry.CANDIDATE]
@@ -103,6 +116,28 @@ def create_app(cfg: AppConfig, store: Store | None = None) -> FastAPI:
                             "trading this forecast did not beat the baselines after costs")
         return {**pred, "timestamp": now.isoformat(timespec="seconds"),
                 "stale": bool(age > limit), "warnings": warnings}
+
+    @app.get("/risk/{symbol}")
+    def risk_sizing(
+        symbol: str, horizon: str = Query("4h"),
+        account: float = Query(..., gt=0, description="account size, in quote currency"),
+        risk_pct: float | None = Query(None, gt=0, description="% of account at risk"),
+        stop_mult: float | None = Query(None, gt=0, description="stop, in forecast vols"),
+        target_vol: float | None = Query(None, gt=0, description="annualised, e.g. 0.3"),
+    ) -> dict[str, Any]:
+        """Risk-sizing aid: forecast volatility and range, a stop distance and two
+        position sizes. Not a trade signal: it says nothing about direction."""
+        sym = _resolve_symbol(cfg, symbol)
+        if horizon not in cfg.production.horizons:
+            raise HTTPException(404, f"unknown horizon {horizon!r}; "
+                                     f"available: {cfg.production.horizons}")
+        try:
+            return risk.risk_plan(cfg, store, sym, horizon, account, risk_pct, stop_mult,
+                                  target_vol)
+        except risk.RiskUnavailable as exc:
+            raise HTTPException(409, {"error": str(exc)}) from exc
+        except ValueError as exc:
+            raise HTTPException(422, {"error": str(exc)}) from exc
 
     @app.get("/health")
     def health() -> dict[str, Any]:

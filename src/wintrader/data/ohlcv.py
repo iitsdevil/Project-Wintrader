@@ -51,7 +51,20 @@ def clean_ohlcv(df: pd.DataFrame, timeframe: str) -> pd.DataFrame:
     return out
 
 
-def load_ohlcv(store: Store, exchange_id: str, symbol: str, timeframe: str) -> pd.DataFrame:
-    """Stored raw bars -> cleaned grid indexed by bar open time."""
-    raw = store.read(dataset_id("ohlcv", exchange_id, timeframe, symbol))
+def load_ohlcv(
+    store: Store, exchange_id: str, symbol: str, timeframe: str,
+    *, available_before: pd.Timestamp | None = None,
+) -> pd.DataFrame:
+    """Stored raw bars -> cleaned grid for the model's nominal close clock.
+
+    Training assumes a close is known exactly at open + timeframe, including
+    same-bar peer/perpetual features. Do not silently drop a different clock.
+    """
+    dataset = dataset_id("ohlcv", exchange_id, timeframe, symbol)
+    limits = {} if available_before is None else {"available_before": available_before}
+    raw = store.read(dataset, **limits)
+    available = raw.get("available_time")
+    close_times = pd.DatetimeIndex(raw.index) + timeframe_to_timedelta(timeframe)
+    if available is None or not available.eq(close_times).all():
+        raise ValueError(f"{dataset}: OHLCV availability must equal the nominal bar close")
     return clean_ohlcv(raw, timeframe)

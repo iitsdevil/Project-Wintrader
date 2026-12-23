@@ -1,5 +1,28 @@
 # Wintrader
 
+Open **15m Forward Test.cmd** for the [desktop-only forward trial](docs/FOCUS_15M_FORWARD.md).
+Open **15m Shadow Test.cmd** for the [seven-detector desktop study](docs/FOCUS_15M_SHADOW.md).
+Choose **4** for daily accuracy, significant moves caught and missed, and false alarms
+by coin. Choose **8** for Focus, Range, Pressure, Synchronized, Adaptive threshold,
+Unanimous alert and Early checks on the same intervals. Choose **5** for the
+earlier four-model comparison and 14-minute warnings. Registered trials resume at Windows
+sign-in unless stopped or complete.
+
+See the [offline 15-minute warning backtests](docs/FOCUS_15M_CHECKPOINTS.md)
+for earlier and later checks, per-coin results and the daily false-alarm tradeoff.
+The [downside study](docs/FOCUS_15M_DOWNSIDE.md) compares drop warnings against
+all seven on shared observations and tests per-coin false-alarm limits.
+
+Launch **Preview Forecast Studio.cmd** on Windows. Open [Forecast Studio](http://127.0.0.1:8796/studio)
+for live scorecards, price-range replay, movement research, market scanning,
+portfolio stress tests and local alerts. See [Studio operations and evaluation](docs/STUDIO.md).
+Since December 22, 2026 the installed site and its recorder run from this folder, on
+port 8792, with Studio at [/studio](http://127.0.0.1:8792/studio). The preview reads the
+same record and never starts a recorder.
+
+[Live five-horizon site, launch instructions and replay results](docs/PULSE.md).
+
+
 Probabilistic crypto forecasting: P(up), return quantiles (q10/q50/q90), volatility and a
 regime/confidence label per asset and horizon (1h, 4h, 1d, 1w).
 
@@ -7,15 +30,19 @@ Design and data-flow diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Status: v1.0
 
-- **Served:** five calibrated forecasts (BTC 1h and 4h, SOL 1h and 4h, JUP 1h). Each has
+- **Registry:** four champions at the December 19 review (BTC 4h, SOL 1h and 4h,
+  JUP 1h). BTC 1h rolled back. Check the current aliases with `wintrader models`. Each has
   a card with its version, feature-set hash, data range and gate results:
   [docs/model_cards/MODEL_CARD.md](docs/model_cards/MODEL_CARD.md).
 - **No trading edge.** No model beats the baselines after costs. Every served forecast
   says so in the API, the CLI and the dashboard.
-- **Research:** 789 trials so far, all logged in
+- **Research:** 1,664 trials including prospective comparisons, logged in
   [docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md). Single-asset direction tuning is closed
   and blocked by `research.allow_single_asset_direction_tuning: false`. Append every
   new experiment and its trial count to that log.
+- **Live record:** every served forecast goes into an immutable ledger and its outcome
+  is recorded once the horizon has passed; a weekly report compares live results with
+  the backtest. See "Live ledger, weekly report and risk tool".
 - **Final-test holdout** (2026-02-14 to 2026-11-15): locked, never evaluated.
 - **CI:** ruff, mypy and the test suite run on every push (`.github/workflows/ci.yml`).
 
@@ -141,18 +168,41 @@ Models then live in `mlflow.db` + `mlartifacts/` next to the project.
 powershell -File scripts\install_scheduler_task.ps1
 ```
 
-This registers a per-user task, "Wintrader Scheduler", that starts
-`scripts\run_scheduler.cmd` at logon. The launcher runs `wintrader schedule` and
-restarts it a minute after any exit; the application log is `logs\wintrader.log`
-(rotated, five files of 5 MB). The task shows a console window, and closing that
-window stops the scheduler: this is a stopgap until the Docker stack runs on an
-always-on machine. Nothing
-runs while the PC is asleep or off: price bars are back-filled on the next cycle,
-but open interest and long/short ratio older than 30 days are lost. Run only one
-scheduler at a time. Remove the task with
+This registers a per-user task, "Wintrader Scheduler", that runs `wintrader schedule`
+at logon and checks every 15 minutes: if the scheduler is not running (crash,
+the PC woke from sleep) it is started again. The application log is
+`logs\wintrader.log` (rotated, five files of 5 MB).
+
+It runs `pythonw.exe`, so no window opens. If it crashes, the reason is in
+`logs/scheduler_console.log`.
+
+Nothing runs while the PC is asleep or off: price bars are back-filled on the next
+cycle and the missed forecasts are logged as missing; open interest and long/short
+ratio older than 30 days are lost. Run only one scheduler at a time. Pause it with
+`Disable-ScheduledTask -TaskName "Wintrader Scheduler"`; remove it with
 `Unregister-ScheduledTask -TaskName "Wintrader Scheduler"`.
 
-### Dashboard
+### Website (live chart and forecasts)
+
+```bash
+.venv\Scripts\python -m wintrader serve
+```
+
+Then open http://localhost:8000. Pick a coin at the top; the page shows:
+
+- **Live price and chart.** Taken straight from Binance's public spot price stream in
+  your browser (no API key, no account). Candles of 1 minute to 1 day; the dashed lines
+  are the forecast range of the period you pick.
+- **One card per period (1 hour, 4 hours, 24 hours, 7 days).** The chance the price
+  ends up or down, a one-line verdict ("Slight lean up"), the range the price should
+  end in 8 times out of 10, the inputs that moved the forecast most, and the model's
+  live track record. Models that failed their quality checks are marked experimental.
+
+Forecasts refresh every minute from the forecast log, so they are only as current as
+the scheduler: if it is off, the page says the forecasts are paused. The site never
+places trades and is not advice.
+
+### Dashboard (detailed views)
 
 ```bash
 .venv\Scripts\python -m wintrader dashboard
@@ -200,6 +250,34 @@ run. `GET /models` lists every registered version.
   The production fit uses all data and is recorded in `results/holdout_access.log`.
   Live monitoring scores only predictions made after `evaluation.holdout_end`.
 
+### Live ledger, weekly report and risk tool
+
+- **Ledger.** A forecast is written when it is issued (decision time, model version,
+  a hash of the exact inputs, P(up), quantiles, volatility) and never changed. When
+  its horizon has passed, the outcome (realised return, direction, volatility, both
+  prices, and the naive volatility forecast as it stood then) is written once to a
+  separate `outcomes/...` dataset. Later price revisions do not alter it. Forecasts
+  that were never made are in `missed/...`.
+- **Weekly live report.** Monday 08:30 UTC, or on demand:
+
+```bash
+.venv\Scripts\python -m wintrader live-report
+```
+
+  It writes `reports/live/latest.html` (and a dated copy) and sends a summary plus the
+  file to Telegram/Discord: forecasts made, live Brier score next to the backtest, a
+  calibration curve, q10-q90 coverage and the volatility forecast's error against
+  trailing volatility. A model is **flagged** when a live metric falls outside the
+  central 95% of the same metric over same-length windows of its walk-forward
+  backtest. Nothing is judged below 30 independent forecasts.
+- **Risk tool.** `GET /risk/{symbol}?horizon=4h&account=10000&risk_pct=1&stop_mult=2&target_vol=0.3`
+  and the dashboard's "Risk sizing" tab: forecast volatility, the 10%-90% range, a
+  stop distance (a multiple of forecast volatility) and two position sizes, one for a
+  fixed account risk and one for a volatility target. **It is a risk-sizing aid, not
+  a trade signal:** it never reports direction, and it only uses models that passed
+  the forecast-quality gates. In the walk-forward study, sizing BTC by forecast
+  volatility cut drawdowns but lowered the Sharpe ratio (`docs/RESEARCH_LOG.md`).
+
 ### Alerts
 
 Set `WINTRADER_TELEGRAM_TOKEN` and `WINTRADER_TELEGRAM_CHAT_ID` (and/or
@@ -215,12 +293,17 @@ your chat ID.
 | Stale feed | daily monitoring | a feed delivered nothing new for its `stale_after` |
 | Forecast job failure | every cycle | a forecast or any scheduled job raised an error |
 | Missed forecasts | first cycle after downtime | bars passed with no forecast |
-| Disk above 85% | watchdog | `ops.disk_alert_pct` |
+| Trial or recorder stopped, memory almost gone | `keeper.py`, in the site and in the scheduler | checked every 5 minutes; stopped trials are restarted |
+| Disk above 98% | watchdog | `ops.disk_alert_pct` |
 | Database unreachable | watchdog | the model registry does not answer |
 | Drift, calibration, rollback | daily monitoring | see "Gates, promotion, rollback" |
 | Daily status | 08:00 UTC | always, one message |
 
 The same alert is not repeated within `monitoring.alerts.cooldown_hours` (6).
+
+On this PC, run `scripts/setup_alerts.py` (shortcut "Phone alerts" in the project folder): it
+saves the values to `.env` and sends a test message. Model drift and stale daily feeds are
+logged but not sent (`monitoring.alerts.quiet`).
 
 ### Operations: health, downtime, backups
 
@@ -238,8 +321,9 @@ The same alert is not repeated within `monitoring.alerts.cooldown_hours` (6).
   `missed/...` datasets and counted in `/health`, so the live record only ever holds
   forecasts that were made on time.
 - **Backups.** Nightly at 02:30 UTC the scheduler archives the Parquet store
-  (market data, forecast log, missed-forecast log), `results/` and `reports/` to
-  `ops.backup.dir`, keeping the newest 14. In Docker that is `BACKUP_DIR` on the host,
+  (market data, forecast log, missed-forecast log), `results/`, `reports/`, the code and
+  its Git history (never `.env`) to
+  `ops.backup.dir`, keeping the newest 3. In Docker that is `BACKUP_DIR` on the host,
   where the `backup` service also writes a `pg_dump` of the MLflow database and an
   archive of the model files. Point `BACKUP_DIR` at another disk or a synced folder:
   a backup on the same disk does not survive that disk.
@@ -305,3 +389,11 @@ Training on the dead-zone / triple-barrier labels; liquidations, exchange net fl
 dominance and buy/sell volume imbalance (no free keyless source); Reddit/news sentiment;
 TimescaleDB backend for market data (the compose database serves MLflow only; market
 data and the prediction log are Parquet files on a volume); API authentication.
+
+See [breakout direction and alert coverage](docs/BREAKOUT_DIRECTION.md) for the desktop replay.
+
+See the [15-minute focused replay](docs/FOCUS_15M.md) for the false alarm and conditional direction comparisons. Existing defaults remain in place.
+The [December miss review](docs/FOCUS_15M_MISSES.md) covers two missed moves,
+the per-coin false-alarm limit and the separate five-minute recheck.
+The [BTC and SOL drop review](docs/FOCUS_15M_DROPS.md) compares the three
+detectors, a one-minute recheck and daily versus cumulative false-alarm limits.

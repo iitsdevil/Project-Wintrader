@@ -12,3 +12,5 @@ mlartifacts/
 .claude/
 /logs/
 /backups/
+/build/
+/.app/

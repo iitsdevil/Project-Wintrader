@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>15m forward test · Wintrader</title>
+<style>
+:root{color-scheme:dark;--line:#2a4050;--dim:#abc0d1;--mint:#83e8bf}
+*{box-sizing:border-box}
+body{margin:0;background:#091521;color:#f2f7fa;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1210px;margin:auto;padding:34px clamp(16px,3vw,40px)}
+small{letter-spacing:.12em;color:var(--mint);font-weight:700}
+header,.bar{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1,h2{margin:6px 0;line-height:1.2;letter-spacing:-.025em}h1{font-size:clamp(25px,4vw,38px)}h2{font-size:21px}
+p{color:var(--dim);margin:10px 0 18px;max-width:96ch}
+#status,select{border:1px solid var(--line);padding:9px 14px;border-radius:8px;background:#112537;color:var(--mint);font-weight:650}
+#status.warn{color:#ffc187}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(138px,42%),1fr));gap:10px;margin:22px 0}
+.cards div,section{background:#102130;border:1px solid var(--line);border-radius:13px;padding:16px}
+.cards div{color:var(--dim);font-size:13px}.cards b{display:block;color:white;font-size:26px;font-weight:600}
+section{margin-bottom:16px;min-width:0}.scroll{overflow:auto;max-width:100%}
+table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
+td,th{padding:10px;text-align:right;border-bottom:1px solid var(--line)}
+th{font-size:12px;color:var(--dim);font-weight:650}
+td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:#102130}
+tr.focus td{color:var(--mint);background:#143138}
+.note{font-size:13px;margin:12px 0 0}
+#delta{color:#ddebf3}
+@media(max-width:520px){main{padding:18px 12px}section{padding:12px}.cards div{padding:12px}td,th{padding:9px 7px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><small>WINTRADER / DESKTOP RESEARCH</small><h1>15m forward test</h1></div><a id="daily" style="color:var(--mint)" href="daily/index.html">Daily reports →</a><span id="status" role="status"></span></header>
+<p>Predicting a move of at least 0.5% in either direction at the next close. Each forecast uses closed Binance spot candles. This comparison sends no alerts or orders.</p>
+<div class="cards" id="cards"></div>
+<section>
+<div class="bar"><h2>Settled forecasts</h2>
+<select id="scope" aria-label="Coin filter"><option value="all">All three coins</option></select></div>
+<p id="delta"></p>
+<div class="scroll"><table><thead><tr><th>Standard rules</th><th>Alerts</th><th>Hits</th><th>False alarms</th><th>Missed</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>False positive rate</th><th>Brier ↓</th></tr></thead><tbody id="standard"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>Including watches</th><th>Alerts</th><th>Hits</th><th>False alarms</th><th>Missed</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>False positive rate</th><th>Brier ↓</th></tr></thead><tbody id="wide"></tbody></table></div>
+<p class="note">Accuracy includes quiet closes correctly left unflagged. Precision is the share of alerts that hit. Recall is the share of moves caught. False positive rate counts false alarms among quiet closes. A dash means there is no denominator yet. Watch totals include standard alerts.</p>
+</section>
+<section><h2>Latest forecast</h2><p id="when"></p>
+<div class="scroll"><table><thead><tr><th>Coin</th><th>Price</th><th>Focused</th><th>Cutoff</th><th>Focused tier</th><th>Surge-1</th><th>Previous tier</th><th>Issued after</th><th>Outcome</th></tr></thead><tbody id="latest"></tbody></table></div>
+<p class="note">Each tier shows what the detector would have flagged at issue. Watch cutoffs use earlier scores only. The standard cutoff shown is for the focused model.</p></section>
+<section id="history" hidden><h2>Recent outcomes</h2>
+<p>Last 12 settled intervals. Standard and watch decisions are scored separately.</p>
+<div class="scroll"><table><thead><tr><th>Coin</th><th>Target close</th><th>Return</th><th>Focused</th><th>Surge-1</th><th>Focused incl. watches</th><th>Previous incl. watches</th></tr></thead><tbody id="recent"></tbody></table></div>
+</section>
+<p id="period"></p><p id="updated" class="note"></p>
+</main>
+<script>
+const data=__TRIAL_DATA__;
+const info=data.info, el=id=>document.getElementById(id);
+if(location.protocol!=="file:")el("daily").href="/forward-15m/daily/index.html";
+const pct=v=>v==null?"—":(100*v).toFixed(2)+"%";
+const fmt=v=>v==null?"—":v.toLocaleString("en-US",{maximumFractionDigits:8});
+function row(id,values,focus=false){
+ const r=el(id).insertRow(); if(focus)r.className="focus";
+ for(const x of values)r.insertCell().textContent=x;
+}
+function status(){
+ const stale=Date.now()/1000-info.heartbeat>100 && !["Stopped","Complete"].includes(info.status);
+ el("status").textContent=stale?"Update overdue":info.status+" "+info.detail;
+ el("status").classList.toggle("warn",stale||info.status==="Retrying");
+}
+for(const pair of data.pairs)el("scope").add(new Option(pair,pair));
+function show(){
+ const scope=el("scope").value, match=r=>scope==="all"||r.pair===scope;
+ const records=data.metrics.filter(r=>r.pair===scope);
+ const first=records.find(r=>r.model==="focus"),old=records.find(r=>r.model==="surge");
+ for(const id of ["standard","wide","latest","cards"])el(id).replaceChildren();
+ const coins=scope==="all"?3:1;
+ for(const [key,value] of [["Issued",info.issued*coins/3],["Settled",first?.n??0],["Pending",info.pending*coins/3],
+   ["Significant moves",first?.events??0],["Missed slots",info.missed_slots*coins/3]]){
+   const div=document.createElement("div");div.textContent=key;
+   const b=document.createElement("b");b.textContent=fmt(value);div.append(b);el("cards").append(div);
+ }
+ const diff=(n,label)=>n===0?"same "+label:Math.abs(n)+(n>0?" more ":" fewer ")+label;
+ el("delta").textContent=first?"Focused vs Surge-1 · "+diff(first.hits-old.hits,"hits")+" · "+diff(first.false_alerts-old.false_alerts,"false alarms")+
+   ". "+(first.events<30?"Early results. Too few significant moves to judge performance.":"Interim results. Use the full trial for decisions."):"Waiting for the first settled forecast. Warm-up candles do not count.";
+ for(const [key,name] of Object.entries(data.names)){
+   const r=records.find(x=>x.model===key);
+   row(key.endsWith("_watch")?"wide":"standard",[name,...(r?[r.alerts,r.hits,r.false_alerts,r.missed].map(fmt).concat(
+     [r.accuracy,r.precision,r.recall,r.false_rate].map(pct),r.brier.toFixed(5)):Array(9).fill("—"))],key.startsWith("focus"));
+ }
+ el("recent").replaceChildren();
+ el("history").hidden=!data.recent?.length;
+ for(const r of (data.recent||[]).filter(match)){
+   const outcome=flag=>flag==null?"—":flag?(r.event?"Hit":"False alarm"):(r.event?"Miss":"Quiet");
+   row("recent",[r.pair,r.target,(r.change*100).toFixed(4)+"%",outcome(r.focus),outcome(r.surge),
+      outcome(r.focus_watch),outcome(r.blend_watch)]);
+ }
+ el("when").textContent=info.origin?info.origin+" → "+info.target:"First scheduled origin · "+info.start;
+ for(const pair of data.pairs.filter(pair=>match({pair}))){
+   const find=model=>data.latest.find(x=>x.pair===pair&&x.model===model);
+   const f=find("focus");if(!f)continue;
+   const tier=(p,w)=>p.alert?"Standard":w.alert?"Watch":"Quiet";
+   row("latest",[pair,fmt(f.price),pct(f.p),pct(f.level),tier(f,find("focus_watch")),pct(find("surge").p),
+     tier(find("surge"),find("blend_watch")),f.delay.toFixed(2)+" s",f.event==null?"Pending":f.event?"Significant":"Quiet"]);
+ }
+}
+const pref=location.hash.slice(1);
+if(data.pairs.includes(pref))el("scope").value=pref;
+el("scope").onchange=()=>{location.hash=el("scope").value;show()};
+el("period").textContent="Trial · "+info.start+" to "+info.end+". Only forecasts issued within 10 seconds of a close count. Missed slots are never filled retrospectively.";
+el("updated").textContent="Updated "+info.updated+(info.next?" · Next boundary "+info.next:"")+" · One observation per coin and candle.";
+show();status();setInterval(status,10000);
+if(!["Complete","Stopped"].includes(info.status))setTimeout(()=>location.reload(),30000);
+</script>
+</body></html>

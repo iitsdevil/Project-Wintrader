@@ -1,0 +1,18 @@
+<section id="matched">
+<h2>Four detectors · 15-minute watches</h2>
+<p>Matched observations from $start. Synchronized preserves the Range standard alerts.
+The last row for each coin adds warnings issued after the first minute. Each interval counts once.</p>
+<div class="scroll"><table id="sync-watch">
+<thead><tr><th>Coin</th><th>Detector</th><th>Settled</th><th>Accuracy</th><th>Moves</th><th>Caught</th><th>Missed</th><th>False alarms</th><th>Recall</th><th>Precision</th></tr></thead>
+<tbody>$wide</tbody></table></div></section>
+<section id="incremental"><h2>Additional 14-minute warnings</h2>
+<p>This table scores only settled rechecks. A coin is eligible if it had no initial watch and had yet to touch ±0.5%.
+Blocked proposals never count as warnings. Lead time measures the seconds from issue to the original target close.</p>
+<div class="scroll"><table id="sync-late">
+<thead><tr><th>Coin</th><th>Checks</th><th>Eligible</th><th>Warnings</th><th>Caught</th><th>False alarms</th><th>Missed</th><th>Blocked</th><th>Accuracy</th><th>Avg lead</th></tr></thead>
+<tbody>$extra</tbody></table></div>
+<p>Missed moves here are eligible events without an additional warning.
+An em dash means there are no qualifying observations.</p></section>
+<section><details><summary>Four detectors · standard alerts only</summary>
+<div class="scroll"><table id="sync-standard"><thead><tr><th>Coin</th><th>Detector</th><th>Settled</th><th>Accuracy</th><th>Moves</th><th>Caught</th><th>Missed</th><th>False alarms</th><th>Recall</th><th>Precision</th></tr></thead>
+<tbody>$standard</tbody></table></div></details></section>

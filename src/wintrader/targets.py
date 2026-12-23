@@ -13,6 +13,7 @@ import pandas as pd
 
 from wintrader.config import TargetConfig
 from wintrader.features.indicators import atr
+from wintrader.features.inputs import observed_close
 
 TARGET_PREFIX = "y_"
 
@@ -30,6 +31,8 @@ def triple_barrier(
     """
     x = log_close.to_numpy(dtype=float)
     n = len(x)
+    if n <= horizon:
+        return pd.DataFrame(np.nan, index=log_close.index, columns=["label", "ret", "bars"])
     up, down = (upper * width).to_numpy(dtype=float), (-lower * width).to_numpy(dtype=float)
     label, exit_ret = np.zeros(n), np.full(n, np.nan)
     bars_held = np.full(n, float(horizon))
@@ -74,20 +77,25 @@ def build_targets(ohlcv: pd.DataFrame, cfg: TargetConfig) -> pd.DataFrame:
     - ``y_tb_{name}``, ``y_tb_ret_{name}``, ``y_tb_bars_{name}``  triple-barrier label,
                         exit return and holding time (if enabled)
 
-    The last h rows are NaN because their outcome is not known yet.
+    Unknown outcomes are NaN, including the last h rows and windows that cross a synthetic gap.
     """
-    log_c = np.log(ohlcv["close"])
+    observed = observed_close(ohlcv)
+    log_c = np.log(observed.where(observed.gt(0) & np.isfinite(observed)))
     r2 = log_c.diff() ** 2
     out: dict[str, pd.Series] = {}
     for name, h in cfg.horizons.items():
-        ret = log_c.shift(-h) - log_c
+        # Retain the regular time grid. Incomplete paths must never count as
+        # resolved forecasts, even if both observed endpoints happen to exist.
+        complete = log_c.rolling(h + 1).count().shift(-h).eq(h + 1)
+        ret = (log_c.shift(-h) - log_c).where(complete)
         width = horizon_width(ohlcv, cfg.atr_window, h)  # known at t
         out[f"{TARGET_PREFIX}ret_{name}"] = ret
         out[f"{TARGET_PREFIX}up_{name}"] = (ret > 0).astype(float).where(ret.notna())
         out[f"{TARGET_PREFIX}dir_{name}"] = dead_zone_labels(ret, width, cfg.dead_zone.k)
-        out[f"{TARGET_PREFIX}vol_{name}"] = np.sqrt(r2.rolling(h).sum().shift(-h))
+        out[f"{TARGET_PREFIX}vol_{name}"] = np.sqrt(r2.rolling(h).sum().shift(-h)).where(complete)
         if cfg.triple_barrier.enabled:
             tb = triple_barrier(log_c, width, h, cfg.triple_barrier.upper, cfg.triple_barrier.lower)
+            tb = tb.where(complete, axis=0)
             out[f"{TARGET_PREFIX}tb_{name}"] = tb["label"]
             out[f"{TARGET_PREFIX}tb_ret_{name}"] = tb["ret"]
             out[f"{TARGET_PREFIX}tb_bars_{name}"] = tb["bars"]

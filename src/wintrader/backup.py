@@ -2,7 +2,8 @@
 
 What is archived (``ops.backup.include``): the Parquet store (market data, the
 prediction log, the missed-forecast log), result tables and the holdout audit log,
-reports, and - without Docker - the local MLflow database and model files. With Docker
+reports, the code with its Git history, and - without Docker - the local MLflow database
+and model files. ``.env`` holds secrets and is left out. With Docker
 the registry lives in PostgreSQL and is dumped by the ``backup`` service instead.
 
 An archive is a ``.tar.gz`` next to a ``.sha256`` file. ``restore`` verifies the
@@ -40,6 +41,8 @@ def _sqlite_snapshot(db: Path, into: Path) -> Path:
     src, dst = sqlite3.connect(db), sqlite3.connect(target)
     try:
         src.backup(dst)
+        if dst.execute("PRAGMA integrity_check").fetchone() != ("ok",):
+            raise ValueError(f"Invalid SQLite snapshot of {db.name}")
     finally:
         src.close()
         dst.close()
@@ -63,10 +66,17 @@ def create_backup(cfg: AppConfig, now: pd.Timestamp | None = None, root: Path | 
             path = item if Path(item).is_absolute() else root / item
             if not path.exists():
                 continue
-            if path.is_file() and path.suffix == ".db":
-                tar.add(_sqlite_snapshot(path, Path(tmp)), arcname=Path(item).as_posix())
-            else:
-                tar.add(path, arcname=Path(item).as_posix())
+            for entry in ([path] if path.is_file() else [path, *path.rglob("*")]):
+                if "__pycache__" in entry.parts:
+                    continue
+                name = (Path(item) / entry.relative_to(path)).as_posix()
+                if entry.name.endswith(("-wal", "-shm", "-journal")):
+                    continue
+                if entry.is_file() and entry.suffix in {".db", ".sqlite"}:
+                    with tempfile.TemporaryDirectory(dir=tmp) as work:
+                        tar.add(_sqlite_snapshot(entry, Path(work)), arcname=name)
+                else:
+                    tar.add(entry, arcname=name, recursive=False)
     partial.replace(archive)  # an interrupted backup never looks like a finished one
     archive.with_suffix(".sha256").write_text(_sha256(archive), encoding="ascii")
     for old in sorted(out_dir.glob(f"{PREFIX}*.tar.gz"))[:-b.keep]:
@@ -104,3 +114,16 @@ def restore(archive: Path, target: Path, force: bool = False) -> list[str]:
         target.mkdir(parents=True, exist_ok=True)
         tar.extractall(target, filter="data")  # rejects absolute paths and links out
     return top
+
+def site_snapshot(db: Path, folder: Path, keep: int = 14) -> None:
+    """Take at most one verified recorder snapshot per UTC date, independent of ML jobs."""
+    if not db.is_file() or keep < 1:
+        return
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"pulse-{pd.Timestamp.now(tz='UTC'):%Y%m%d}.sqlite"
+    if target.exists():
+        return
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        _sqlite_snapshot(db, Path(tmp)).replace(target)
+    for old in sorted(folder.glob("pulse-[0-9]" + "[0-9]" * 7 + ".sqlite"))[:-keep]:
+        old.unlink()

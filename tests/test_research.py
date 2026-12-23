@@ -279,3 +279,21 @@ def test_the_served_pipeline_never_imports_archived_research():
             "print(bad); sys.exit(1 if bad else 0)")
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr[-500:]
+
+
+def test_news_volatility_study_compares_with_and_without_news_on_the_same_folds(rcfg):
+    from wintrader.research.studies import NEWS_VOL_RULE, news_volatility_study
+
+    groups = [*rcfg.features.groups, "news"]
+    on = rcfg.model_copy(update={"features": rcfg.features.model_copy(update={"groups": groups})})
+    news_data = prepare(make_inputs(4500), on, "TEST")
+    assert news_data.registry.names(group="news")  # the synthetic feed was picked up
+    rows = news_volatility_study(news_data, on, ["4h"])  # the only horizon in this setup
+    assert [r["horizon"] for r in rows] == ["4h"]
+    for r in rows:
+        assert r["qlike_with"] > 0 and r["qlike_without"] > 0 and r["folds"] >= 2
+        assert r["improved"] == (r["qlike_with"] < r["qlike_without"])
+        assert 0 <= r["folds_improved"] <= 1 and r["news_features"] == 4
+    assert NEWS_VOL_RULE == 8  # the pre-registered rule is not edited after the fact
+    with pytest.raises(ValueError, match="news_history"):
+        news_volatility_study(prepare(make_inputs(4500), rcfg, "TEST"), rcfg, ["4h"])

@@ -12,7 +12,7 @@ import pandas as pd
 from wintrader.config import FeatureConfig
 from wintrader.data.ohlcv import timeframe_to_timedelta as td
 from wintrader.features.indicators import zscore
-from wintrader.features.inputs import FeatureInputs
+from wintrader.features.inputs import FeatureInputs, observed_close
 from wintrader.features.registry import FeatureSet
 from wintrader.store.pit import point_in_time_join
 
@@ -48,8 +48,9 @@ def derivatives(inputs: FeatureInputs, cfg: FeatureConfig, fs: FeatureSet) -> No
 
     fs.timeframe = inputs.base_tf
     if inputs.perp is not None and len(inputs.perp):
-        # Same bar grid and same close time as spot, so a plain reindex is leak-free.
-        basis = inputs.perp["close"].reindex(inputs.ohlcv.index) / inputs.ohlcv["close"] - 1
+        # The two candles close together, but neither synthetic gap is a quote.
+        perp_close = observed_close(inputs.perp).reindex(inputs.ohlcv.index)
+        basis = perp_close / observed_close(inputs.ohlcv) - 1
         fs.add("basis", basis, 1)
         for w in d.basis_z_windows:
             fs.add(f"basis_z_{w}", zscore(basis, w), w)

@@ -22,6 +22,7 @@ from wintrader.holdout import holdout_access
 from wintrader.models.gbm import quantile_columns
 from wintrader.monitor.live import live_metrics, paper_trading, read_predictions, resolve
 from wintrader.regime import regime_state
+from wintrader.serve.availability import current_refusal
 from wintrader.store.base import Store
 
 DISCLAIMER = (
@@ -64,11 +65,12 @@ def current_forecasts(cfg: AppConfig, store: Store, close: dict[str, pd.Series],
         for horizon in cfg.production.horizons:
             role = _serving_role(cfg, symbol, horizon)
             preds = None if role is None else read_predictions(store, symbol, horizon, role)
-            if preds is None or preds.empty:
-                rows.append({"symbol": symbol, "horizon": horizon, "status": (
+            last = None if preds is None or preds.empty else preds.iloc[-1]
+            why = None if role is None else current_refusal(store, symbol, horizon, role, last, now)
+            if why is not None or last is None or preds is None:
+                rows.append({"symbol": symbol, "horizon": horizon, "status": why or (
                     "no model registered" if role is None else "no prediction logged yet")})
                 continue
-            last = preds.iloc[-1]
             as_of = last["available_time"]
             price = float(close[symbol].get(preds.index[-1], np.nan))
             step = timeframe_to_timedelta(horizon)

@@ -31,13 +31,14 @@ from wintrader.cv import window_config
 from wintrader.data.ohlcv import timeframe_to_timedelta
 from wintrader.features.indicators import ema
 from wintrader.features.inputs import FeatureInputs
-from wintrader.holdout import guard_development
+from wintrader.holdout import guard_development, guard_feature_inputs, holdout_start
 from wintrader.models.gbm import quantile_columns
-from wintrader.pipeline import make_dataset, walk_forward_predictions
-from wintrader.tracking import data_version
+from wintrader.pipeline import checked_evaluation_series, make_dataset, walk_forward_predictions
 
 log = logging.getLogger(__name__)
 SPOT_BASELINES = ("buy_hold", "buy_hold_vol_target")  # held in spot: no funding
+# Version 5 also invalidates predictions from the old bar-open holdout boundary.
+_PREDICTION_CACHE_VERSION = 5
 
 
 @dataclass
@@ -61,7 +62,7 @@ class Run:
 
 
 def market_from_inputs(inputs: FeatureInputs, cfg: AppConfig) -> Market:
-    guard_development(inputs.ohlcv.index, cfg, "backtest market data")
+    guard_feature_inputs(inputs, cfg, "backtest market data")
     close = inputs.ohlcv["close"]
     rates = inputs.series.get("funding_rate")
     if cfg.backtest.funding == "assumed" or rates is None or rates.empty:
@@ -89,14 +90,51 @@ def _run_path(cfg: AppConfig, symbol: str, horizon: str, window: str, what: str)
     return Path(cfg.backtest.predictions_dir) / tag
 
 
+def _frame_digest(frame: pd.DataFrame) -> str:
+    """Hash ordered values, timestamps and schema; ingestion time is bookkeeping only."""
+    columns = sorted(c for c in frame.columns if c != "ingested_at")
+    data = frame[columns]
+    schema = [str(data.index.dtype), columns, list(map(str, data.dtypes))]
+    digest = hashlib.sha256(json.dumps(schema).encode())
+    rows = pd.util.hash_pandas_object(data, index=True)
+    digest.update(rows.to_numpy(dtype="<u8").tobytes())
+    return digest.hexdigest()
+
+
+def _prediction_inputs(inputs: FeatureInputs, cfg: AppConfig) -> dict[str, str]:
+    """Mirror the feeds read by enabled groups, including their availability clocks."""
+    f = cfg.features
+    frames = {"ohlcv": inputs.ohlcv}
+    if "cross_asset" in f.groups:
+        if inputs.reference is not None:
+            frames["reference"] = inputs.reference
+        for symbol in f.cross_asset.pair:
+            if symbol in inputs.cross:
+                frames[f"cross:{symbol}"] = inputs.cross[symbol]
+    if "derivatives" in f.groups and inputs.perp is not None:
+        frames["perp"] = inputs.perp
+    for name, frame in checked_evaluation_series(inputs, cfg).items():
+        frames[f"series:{name}"] = frame
+    return {name: _frame_digest(frame) for name, frame in frames.items()}
+
+
 def run_fingerprint(inputs: FeatureInputs, cfg: AppConfig) -> str:
-    """Identifies what a set of cached predictions was computed from: the price history
-    and every setting that shapes features, labels, folds or models."""
+    """Prediction cache identity, independent of downstream simulation settings."""
+    guard_feature_inputs(inputs, cfg, "prediction cache inputs")
     parts = [p.model_dump(mode="json") for p in (cfg.features, cfg.targets, cfg.cv, cfg.model)]
-    if "orderflow" not in cfg.features.groups:
-        parts[0].pop("orderflow")  # settings of a group that is switched off shape nothing
-    text = data_version(inputs.ohlcv) + json.dumps(parts, sort_keys=True)
-    return hashlib.sha1(text.encode()).hexdigest()[:16]
+    for group in ("orderflow", "news"):
+        if group not in cfg.features.groups:
+            parts[0].pop(group)
+    if "regime" in cfg.features.groups:
+        parts.append(cfg.regime.model_dump(mode="json"))
+    # One metadata file covers all window/horizon files for the symbol. A partial
+    # rerun must not certify leftover files from an older, larger set of runs.
+    key = {
+        "version": _PREDICTION_CACHE_VERSION, "base_tf": inputs.base_tf, "settings": parts,
+        "windows": sorted(cfg.backtest.windows), "horizons": sorted(cfg.backtest.horizons),
+        "inputs": _prediction_inputs(inputs, cfg),
+    }
+    return hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()
 
 
 def _meta_path(cfg: AppConfig, symbol: str) -> Path:
@@ -112,16 +150,39 @@ def save_runs(runs: list[Run], cfg: AppConfig, fingerprint: str) -> None:
         imp.index = imp.index.astype(str)
         imp.to_parquet(_run_path(cfg, r.symbol, r.horizon, r.window, "importance"))
     for symbol in {r.symbol for r in runs}:
-        _meta_path(cfg, symbol).write_text(json.dumps({"fingerprint": fingerprint}),
-                                           encoding="utf-8")
+        _meta_path(cfg, symbol).write_text(json.dumps({
+            "fingerprint": fingerprint, "version": _PREDICTION_CACHE_VERSION,
+            "cutoff": holdout_start(cfg).isoformat(),
+        }), encoding="utf-8")
+
+
+def current_cache_metadata(cfg: AppConfig, symbol: str) -> dict | None:
+    path = _meta_path(cfg, symbol)
+    try:
+        meta = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+    if not isinstance(meta, dict) or meta.get("version") != _PREDICTION_CACHE_VERSION:
+        return None
+    return meta if meta.get("cutoff") == holdout_start(cfg).isoformat() else None
+
+
+def guard_cached_rows(cfg: AppConfig, frame: pd.DataFrame, horizon: str) -> None:
+    base = timeframe_to_timedelta(cfg.data.base_timeframe)
+    times = pd.DatetimeIndex(frame.index)
+    guard_development(times + base, cfg, "cached predictions")
+    columns = [c for c in ("y_ret", "y_up", "y_vol") if c in frame]
+    if columns:
+        observed = frame[columns].notna().any(axis=1)
+        guard_development(times[observed] + (cfg.targets.horizons[horizon] + 1) * base,
+                          cfg, "cached outcomes")
 
 
 def load_runs(cfg: AppConfig, symbol: str, fingerprint: str) -> list[Run] | None:
     """Cached predictions of an earlier run, or None if any are missing or were
     computed from different data or settings."""
-    meta = _meta_path(cfg, symbol)
-    if not meta.exists() or json.loads(meta.read_text(encoding="utf-8")).get(
-            "fingerprint") != fingerprint:
+    meta = current_cache_metadata(cfg, symbol)
+    if meta is None or meta.get("fingerprint") != fingerprint:
         return None
     runs = []
     for window in cfg.backtest.windows:
@@ -130,7 +191,7 @@ def load_runs(cfg: AppConfig, symbol: str, fingerprint: str) -> list[Run] | None
             if not path.exists():
                 return None
             preds = pd.read_parquet(path)
-            guard_development(preds.index, cfg, "cached predictions")
+            guard_cached_rows(cfg, preds, name)
             imp = pd.read_parquet(_run_path(cfg, symbol, name, window, "importance"))
             runs.append(Run(symbol, name, cfg.targets.horizons[name], window, preds, imp))
     return runs
@@ -188,11 +249,18 @@ def baseline_positions(index: pd.DatetimeIndex, close: pd.Series, h: int,
 
 def simulate(position: pd.Series, market: Market, cfg: AppConfig, fee_bps: float | None = None,
              charge_funding: bool = True) -> BacktestResult:
-    """After-cost simulation with the configured latency."""
+    """After-cost simulation with the configured latency. A spot market never pays
+    funding: that cost exists only for perpetual futures."""
+    base = timeframe_to_timedelta(cfg.data.base_timeframe)
+    guard_development(pd.DatetimeIndex(position.index) + base, cfg, "simulation positions")
+    guard_development(pd.DatetimeIndex(market.close.index) + base, cfg, "simulation prices")
+    if market.funding is not None:
+        guard_development(pd.DatetimeIndex(market.funding.index) + base, cfg, "simulation funding")
     costs = cfg.costs if fee_bps is None else cfg.costs.model_copy(
         update={"taker_fee_bps": fee_bps})
+    funding = charge_funding and cfg.costs.market == "perp"
     return run_backtest(position, market.close, costs, cfg.evaluation.bars_per_year,
-                        cfg.backtest.latency_bars, market.funding, charge_funding)
+                        cfg.backtest.latency_bars, market.funding, funding)
 
 
 def simulate_baselines(index: pd.DatetimeIndex, market: Market, h: int,
@@ -226,6 +294,11 @@ def forecast_row(run: Run, close: pd.Series, cfg: AppConfig) -> dict[str, Any]:
     them. Baselines: training-fold base rate (direction), unconditional training
     quantiles (pinball), zero / random walk (point return), trailing volatility."""
     qs, qcols = cfg.targets.quantiles, quantile_columns(cfg.targets.quantiles)
+    if run.h != cfg.targets.horizons[run.horizon]:
+        raise ValueError("forecast horizon does not match configured duration")
+    guard_cached_rows(cfg, run.preds, run.horizon)
+    base = timeframe_to_timedelta(cfg.data.base_timeframe)
+    guard_development(pd.DatetimeIndex(close.index) + base, cfg, "forecast evaluation prices")
     h = run.h
     ev = run.preds.dropna(subset=["y_ret"])
     yu, yr, yv = (ev[c].to_numpy() for c in ("y_up", "y_ret", "y_vol"))

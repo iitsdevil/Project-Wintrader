@@ -19,7 +19,8 @@ from wintrader.tracking import data_version, feature_set_hash, log_rows
 log = logging.getLogger(__name__)
 __all__ = ["TRIAL_FILES", "run_step", "summarize"]
 STEPS = ("snr", "selection", "ablation", "deadzone", "volatility", "models", "sequence",
-         "regime", "tuning", "stable", "execution", "orderflow", "summary")
+         "regime", "tuning", "stable", "execution", "orderflow", "sizing", "news_events",
+         "news_history", "summary")
 
 
 def summarize(cfg: AppConfig) -> pd.DataFrame:
@@ -90,6 +91,50 @@ def run_step(step: str, cfg: AppConfig, symbols: list[str],
     pd.set_option("display.width", 250, "display.max_columns", 40, "display.max_rows", 400)
     if step == "summary":
         print(summarize(cfg).round(4).to_string(index=False))
+        return
+    if step == "news_vol":
+        from wintrader.research.studies import NEWS_VOL_RULE, news_volatility_study
+
+        groups = list(dict.fromkeys([*cfg.features.groups, "news"]))
+        on = cfg.model_copy(update={"features": cfg.features.model_copy(update={"groups": groups})})
+        horizons = ["1h", "4h", "1d"]
+        rows = [r for s in symbols
+                for r in news_volatility_study(prepare(load(s), on, s), on, horizons)]
+        table = save(rows, cfg, "news_vol")
+        cols = ["symbol", "horizon", "qlike_without", "qlike_with", "rmse_without", "rmse_with",
+                "folds_improved", "delta_fold_t", "improved"]
+        print(table[cols].round(5).to_string(index=False))
+        cells = int(table["improved"].sum())
+        verdict = "PASSES" if cells >= NEWS_VOL_RULE else "does not pass"
+        print(f"\n{cells} of {len(table)} cells improved; the rule needs {NEWS_VOL_RULE}: {verdict}.")
+        return
+    if step == "news_history":
+        from wintrader.research.news_history import build
+        from wintrader.store import ParquetStore
+
+        frame = build(cfg, ParquetStore(cfg.data.data_dir), cfg.data.start,
+                      cfg.evaluation.holdout_start)
+        print(frame.describe().round(4).to_string())
+        return
+    if step == "news_events":
+        from wintrader.research.news_events import run as news_events
+        from wintrader.store import ParquetStore
+
+        table = news_events(cfg, ParquetStore(cfg.data.data_dir))
+        cols = ["event", "coin", "first_report", "gdelt_delay_min", "move_15m", "move_1h",
+                "move_by_gdelt", "move_24h", "share_of_24h_move_done_by_gdelt"]
+        print(table[cols].round(4).to_string(index=False))
+        return
+    if step == "sizing":
+        from wintrader.research.sizing import run_study as sizing_study
+        from wintrader.research.sizing import verdicts
+
+        table = sizing_study(cfg, load)
+        cols = ["symbol", "horizon", "variant", "sharpe", "max_drawdown", "total_return",
+                "turnover_per_year", "realised_vol", "avg_abs_position"]
+        shown = table[table["primary"].fillna(True).astype(bool)]
+        print(shown[cols].round(3).to_string(index=False))
+        print(verdicts(table).to_string(index=False))
         return
     if step in CLOSED_STEPS:
         require_open(cfg, f"research --step {step}")

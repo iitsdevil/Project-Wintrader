@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">$refresh
+<title>Wintrader · Four detectors · $date</title>
+<style>
+:root{color-scheme:dark;--ink:#e9f1ff;--line:#29425d;--aqua:#7ee8cf;--muted:#b2c6df;--card:#10223a}
+*{box-sizing:border-box}
+body{margin:0;background:#081525;color:var(--ink);font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1220px;margin:auto;padding:30px clamp(12px,4vw,48px)}
+nav,header,.links{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
+header{margin:24px 0 10px}h1,h2,p{margin:0}
+h1{font-size:clamp(26px,4vw,38px);letter-spacing:-.035em}
+h2{font-size:20px;line-height:1.3}
+a,small,summary{color:var(--aqua);text-underline-offset:4px}
+small{font-weight:650;letter-spacing:.13em}
+summary{cursor:pointer;font-weight:650}
+.links{justify-content:flex-start;padding-top:10px}
+p,footer,.tile{color:var(--muted)}
+p{margin-top:6px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0}
+section,.tile{border-radius:14px;background:var(--card);border:1px solid var(--line);padding:18px}
+section,footer{margin-top:18px}.tile b{display:block;font-size:24px;color:var(--ink)}
+.scroll{overflow:auto;margin:10px 0}table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:14px}
+td,th{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right}
+th{color:var(--muted);font-size:12px}td:first-child,th:first-child,td:nth-child(2),th:nth-child(2){text-align:left}
+#sync-watch tbody tr:nth-child(5n),#sync-late tbody tr:last-child{color:var(--aqua);background:#13333f}
+#sync-watch tbody tr:nth-child(5n+4){background:#19304c}
+footer{font-size:13px}
+@media(max-width:700px){.grid{grid-template-columns:repeat(2,1fr);gap:8px}section,.tile{padding:12px}
+table{font-size:13px}td,th{padding:7px 6px}nav{gap:8px}main{padding-top:16px}}
+@media print{*{color:#111!important;background:white!important}nav,summary{display:none}
+main,section{padding:4px}.scroll{overflow:visible}td,th{font-size:10px;padding:3px}section{break-inside:avoid}}
+</style></head><body><main>
+<nav><a href="${base}index.html">All dates</a>
+<a href="${base}daily/index.html">Daily comparisons</a>
+<a href="${base}../focus15-variants/daily/index.html">Seven detectors</a>
+<a href="$csv" download>Download metrics</a>
+<a href="${base}decisions.csv" download>Decision log</a></nav>
+<header><div><small>WINTRADER / DESKTOP STUDY</small><h1>Four-detector comparison</h1></div>
+<span>$date · $state</span></header>
+<p>UTC forecast times. The target is a move of at least 0.5% in either direction by the next quarter-hour.</p>
+<details><summary>Browse daily reports</summary><div class="links">$links</div></details>
+<div class="grid"><div class="tile">Settled forecasts<b>$settled</b></div>
+<div class="tile">Significant moves<b>$events</b></div><div class="tile">Pending outcomes<b>$pending</b></div>
+<div class="tile">14m warnings issued<b>$warnings</b></div></div>
+<p>$checked minute-one checks · $missing missing initial forecasts · $missed_checks missing checks</p>
+$panels
+<section><h2>14-minute warning log</h2>
+<p>Issued calls only, newest first. <a href="${base}warnings.csv" download>Download all warnings</a></p>
+<div class="scroll"><table id="warnings">
+<thead><tr><th>Start UTC</th><th>Coin</th><th>Issued UTC</th><th>Target UTC</th>
+<th>Lead (s)</th><th>Outcome</th></tr></thead><tbody>$warning_rows</tbody></table></div></section>
+<section><h2>Latest synchronized decisions</h2>
+<div class="scroll"><table id="recent"><thead><tr><th>Start UTC</th><th>Coin</th><th>Range score</th>
+<th>Watch cutoff</th><th>Allowance</th><th>Initial</th><th>Minute one</th><th>Check delay</th></tr></thead>
+<tbody>$latest</tbody></table></div>
+<p>The initial decision uses the smoothed threshold or a Range standard alert.
+The second check requires all three coins to move in the same direction beyond their individual recent thresholds.
+Extra alerts must fit the false-alarm allowance for that coin.</p></section>
+<footer>Pending outcomes are excluded from metrics. If a check is missing, the original alert stands and no later warning is added.
+Accuracy includes correct quiet periods. Recall measures significant moves caught, and precision measures alerts that hit.
+Each coin counts once per interval.</footer>
+</main></body></html>

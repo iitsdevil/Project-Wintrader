@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">$refresh
+<title>Wintrader · Seven detectors · $date</title>
+<style>
+:root{color-scheme:dark;--ink:#f0f6ff;--muted:#b1c5dc;--line:#284560;--aqua:#77e2ce}
+*{box-sizing:border-box}
+body{margin:0;background:#081525;color:var(--ink);font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1200px;margin:auto;padding:28px clamp(12px,4vw,42px)}
+nav,header,.dates{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px}
+header{margin:25px 0 10px}h1,h2,p{margin:0}p{margin-top:7px;color:var(--muted)}
+h1{font-size:clamp(25px,4vw,38px);letter-spacing:-.035em}h2{font-size:21px}
+a,small,summary{color:var(--aqua);text-underline-offset:4px}
+small{font-weight:650;letter-spacing:.13em}summary{cursor:pointer;margin:14px 0}
+.dates{justify-content:flex-start}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+section,.tile{padding:18px;border-radius:14px;background:#102139;border:1px solid var(--line)}
+.tile{color:var(--muted)}.tile b{display:block;color:var(--ink);font-size:26px}
+section{margin-top:18px}.scroll{overflow:auto;margin:12px 0 4px}
+table{width:100%;white-space:nowrap;border-collapse:collapse;font-size:14px}
+td,th{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right}
+th{font-size:12px;color:var(--muted)}td:nth-child(-n+2),th:nth-child(-n+2){text-align:left}
+#seven tbody tr:nth-child(7n+5),#seven tbody tr:nth-child(7n+6),#seven tbody tr:nth-child(7n+7){background:#12333d}
+#seven tbody tr:nth-child(7n),#timing tbody tr:nth-child(4n){border-bottom:2px solid #548887}
+@media(max-width:700px){.grid{grid-template-columns:repeat(2,1fr)}.tile,section{padding:12px}td,th{font-size:13px;padding:6px}nav{gap:8px}}
+</style></head><body><main>
+<nav><a href="${base}index.html">All dates</a><a href="${base}daily/index.html">Daily reports</a>
+<a download href="$csv">Metrics CSV</a><a download href="${base}decisions.csv">Decision log</a>
+<a download href="${base}warnings.csv">Later warnings CSV</a></nav>
+<header><div><small>WINTRADER / DESKTOP TRIAL</small><h1>15-minute movement study</h1></div>
+<span>$date · $state</span></header>
+<p>Forecasts start on a UTC quarter-hour. All detectors target a change of at least 0.5% in either direction at the same closing price.</p>
+<details><summary>Browse dates</summary><div class="dates">$dates</div></details>
+<div class="grid"><div class="tile">Settled coin intervals<b>$settled</b></div>
+<div class="tile">Significant moves<b>$events</b></div><div class="tile">Completed rechecks<b>$checks</b></div>
+<div class="tile">New variants’ later warnings<b>$warnings</b></div></div>
+<section><h2>Latest decisions</h2>$recent
+<p>Checks list completed observation times in seconds. A quiet decision can still change until the three-minute check. Each missing check leaves previous calls intact.</p></section>
+$panels
+<section><h2>Later warnings · latest 30</h2>$warnings_table
+<p>Includes Synchronized and the three new variants. Lead time runs from the actual recorded decision to the original target. Pending outcomes are excluded from performance.</p></section>
+<p>Adaptive threshold adjusts the watch cutoff using previously saved false alarms. Unanimous alert also keeps initial watches shared by all four reference models. Early checks adds 15- and 30-second observations to Adaptive threshold.</p>
+</main></body></html>

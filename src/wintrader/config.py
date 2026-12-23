@@ -107,6 +107,14 @@ class DerivativesFeatureConfig(_Strict):
     max_age: str
 
 
+class NewsFeatureConfig(_Strict):
+    """Crypto-news attention from the daily GDELT sample (volatility study)."""
+
+    smooth_days: int = Field(gt=0)  # average of the noisy daily readings
+    z_days: int = Field(gt=1)
+    max_age: str  # a reading older than this is treated as missing
+
+
 class OrderFlowFeatureConfig(_Strict):
     """Taker (aggressor) buy/sell volume per bar, spot and perpetual."""
 
@@ -163,6 +171,7 @@ class FeatureConfig(_Strict):
     multi_timeframe: MultiTimeframeConfig
     derivatives: DerivativesFeatureConfig
     orderflow: OrderFlowFeatureConfig
+    news: NewsFeatureConfig
     external: ExternalConfig
     cross_asset: CrossAssetConfig
 
@@ -219,6 +228,8 @@ class StrategyConfig(_Strict):
 
 
 class CostConfig(_Strict):
+    # spot: positions are coins held outright (long only, no funding); perp: futures
+    market: Literal["spot", "perp"] = "spot"
     taker_fee_bps: float = Field(ge=0)
     slippage_bps: float = Field(ge=0)
     funding_bps_per_8h: float = Field(ge=0)
@@ -259,8 +270,26 @@ class ExecutionStudyConfig(_Strict):
         return self
 
 
+class SizingStudyConfig(_Strict):
+    """Volatility-targeted long-only sizing against buy-and-hold (open research)."""
+
+    symbols: list[str]
+    horizons: list[str]  # whose volatility forecast sizes the position
+    targets: list[float]  # annualised volatility aimed at
+    rebalance_bands: list[float]  # relative change in size needed before trading
+    primary_band: float  # the band the verdict is read from
+    max_leverage: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _primary_in_grid(self) -> SizingStudyConfig:
+        if self.primary_band not in self.rebalance_bands:
+            raise ValueError("research.sizing.primary_band must be in rebalance_bands")
+        return self
+
+
 class ResearchConfig(_Strict):
     execution: ExecutionStudyConfig
+    sizing: SizingStudyConfig
     orderflow_horizons: list[str]  # horizons of the with/without order-flow comparison
     # Single-asset direction tuning is closed (docs/RESEARCH_LOG.md). The studies in
     # research/archive refuse to run unless this is set to true on purpose.
@@ -438,6 +467,7 @@ class SchedulerConfig(_Strict):
     monitor_cron: str
     retrain_cron: str
     heartbeat_cron: str  # daily status message
+    live_report_cron: str  # weekly live-performance report
     backup_cron: str  # nightly backup of the file-based state
     watchdog_minutes: int = Field(gt=0)  # how often the self-checks run
     misfire_grace_s: int = Field(gt=0)
@@ -447,6 +477,15 @@ class AlertConfig(_Strict):
     cooldown_hours: float = Field(ge=0)  # the same alert is not repeated within this time
     timeout_s: float = Field(gt=0)
     state: Path
+    quiet: list[str] = []  # alert keys starting with these are logged, not sent
+
+
+class LiveReportConfig(_Strict):
+    dir: Path  # dated HTML reports, latest.html and latest.json
+    min_effective_samples: float = Field(gt=0)  # independent forecasts before judging
+    band: tuple[float, float]  # quantiles of the backtest window distribution
+    min_windows: int = Field(gt=1)  # backtest windows needed for a band
+    bins: int = Field(gt=1)  # calibration curve
 
 
 class MonitoringConfig(_Strict):
@@ -463,6 +502,7 @@ class MonitoringConfig(_Strict):
     ece_tolerance: float = Field(ge=0)
     accuracy_tolerance: float = Field(ge=0)
     report: Path
+    live_report: LiveReportConfig
     alerts: AlertConfig
 
 
@@ -483,6 +523,27 @@ class OpsConfig(_Strict):
     disk_alert_pct: float = Field(gt=0, le=100)
     ping_timeout_s: float = Field(gt=0)
     backup: BackupConfig
+
+
+class NewsConfig(_Strict):
+    """Live headlines for the website (not used by the forecasts)."""
+
+    feeds: dict[str, str]  # source name -> RSS address
+    store: Path  # every headline ever seen, with the time it was first seen
+    refresh_minutes: float = Field(gt=0)  # the site re-reads the feeds when older
+    collect_minutes: int = Field(gt=0)  # the scheduler reads them this often
+    timeout_s: float = Field(gt=0)
+    coins: dict[str, list[str]]  # coin -> words that tag a headline (TICKER exact case)
+
+
+class RiskConfig(_Strict):
+    """Defaults and limits of the risk-sizing aid (never a trade signal)."""
+
+    default_risk_pct: float = Field(gt=0)  # share of the account lost if the stop is hit
+    max_risk_pct: float = Field(gt=0)  # larger requests are refused
+    default_stop_mult: float = Field(gt=0)  # stop distance in forecast volatilities
+    default_target_vol: float = Field(gt=0)  # annualised, for the vol-target size
+    max_leverage: float = Field(gt=0)  # both sizes are capped at this x the account
 
 
 class DashboardConfig(_Strict):
@@ -583,6 +644,8 @@ class AppConfig(_Strict):
     scheduler: SchedulerConfig
     monitoring: MonitoringConfig
     ops: OpsConfig
+    risk: RiskConfig
+    news: NewsConfig
     dashboard: DashboardConfig
 
 

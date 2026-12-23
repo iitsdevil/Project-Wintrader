@@ -135,6 +135,43 @@ def test_gates_pass_a_good_validation_and_name_every_failure(cfg):
     assert (len(fails), len(trading)) == (len(forecast_cases), len(trading_cases))
 
 
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+def test_forecast_gate_rejects_nonfinite_metrics(cfg, bad):
+    for key in ("n_effective", "brier", "brier_prior", "pinball", "pinball_base",
+                "coverage", "coverage_nominal", "ece", "acc"):
+        fails, trading = training.check_gates({**PASSING, key: bad}, cfg.production.gates)
+        assert fails == [f"missing or invalid forecast metrics: {key}"]
+        assert trading == []
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+def test_missing_trading_evidence_does_not_pass_or_block_forecast(cfg, bad):
+    for key in ("dsr", "n_trials", "strategy_sharpe", "strategy_total_return",
+                "best_baseline_sharpe", "beats_buy_hold", "beats_all_baselines"):
+        fails, trading = training.check_gates({**PASSING, key: bad}, cfg.production.gates)
+        assert fails == []
+        assert trading == [f"missing or invalid trading metrics: {key}"]
+
+
+@pytest.mark.parametrize("base", [0.0, -0.001])
+def test_pinball_gate_rejects_nonpositive_baseline_without_dividing(cfg, base):
+    fails, trading = training.check_gates({**PASSING, "pinball_base": base}, cfg.production.gates)
+    assert fails == ["quantile pinball baseline must be positive to compare relative loss"]
+    assert trading == []
+
+
+def test_required_flags_must_be_boolean_or_forecast_fails_closed(cfg):
+    gates = cfg.production.gates
+    assert training.check_gates({**PASSING, "suspected_leakage": np.bool_(False)}, gates) == ([], [])
+    incomplete = {key: value for key, value in PASSING.items() if key != "suspected_leakage"}
+    assert training.check_gates(incomplete, gates) == (
+        ["missing or invalid forecast metrics: suspected_leakage"], [])
+    forecast = gates.forecast.model_copy(update={"require_vol_beats_naive": True})
+    assert training.check_gates(
+        {**PASSING, "vol_beats_naive": np.nan}, gates.model_copy(update={"forecast": forecast})
+    ) == (["missing or invalid forecast metrics: vol_beats_naive"], [])
+
+
 # ----------------------------------------------------------------------------- holdout
 
 
@@ -233,7 +270,8 @@ def test_scheduler_has_the_three_jobs_and_a_failing_job_alerts(cfg, tmp_path, mo
         "alerts": cfg.monitoring.alerts.model_copy(update={"state": tmp_path / "s.json"})})})
     sched = scheduler.build_scheduler(c, ParquetStore(tmp_path), blocking=False)
     jobs = {j.id: str(j.trigger) for j in sched.get_jobs()}
-    assert set(jobs) == {"cycle", "monitor", "retrain", "heartbeat", "backup", "watchdog"}
+    assert set(jobs) == {"cycle", "monitor", "retrain", "heartbeat", "backup", "watchdog",
+                         "live_report", "news"}
     assert "0:15:00" in jobs["watchdog"]
     assert "hour='*/1'" in jobs["cycle"] and "second='30'" in jobs["cycle"]
     assert "day_of_week='sun'" in jobs["retrain"]
@@ -276,8 +314,16 @@ def prod(small_cfg, tmp_path_factory):
     })
     mp = pytest.MonkeyPatch()
     mp.delenv("WINTRADER_MLFLOW_URI", raising=False)
-    mp.setattr(training, "load_feature_inputs", lambda store, cfg, symbol: inputs)
+    def project_inputs(store, cfg, symbol, *, available_before=None):
+        if available_before is None:
+            return inputs
+        from wintrader.holdout import development_inputs, holdout_start
+        assert available_before == holdout_start(cfg)
+        return development_inputs(inputs, cfg)
+
+    mp.setattr(training, "load_feature_inputs", project_inputs)
     mp.setattr(service, "load_feature_inputs", lambda store, cfg, symbol: inputs)
+    mp.setattr(service, "forecast_time", lambda: inputs.decision_times[-1])
     mp.setattr(monitor_run, "build_jobs", lambda cfg: [])
     store = ParquetStore(c.data.data_dir)
     first = training.retrain(c, store)
@@ -456,6 +502,39 @@ def test_model_cards_are_written_from_the_registry(prod, tmp_path):
     assert "FAIL" not in card.split("## Trading gates")[0]  # it is served: forecast gates pass
     index = files[1].read_text(encoding="utf-8")
     assert f"| {SYMBOL} | {HORIZON} | {bundle.version} |" in index and "Not served" in index
+
+
+def test_risk_endpoint_sizes_from_the_served_forecast_and_is_labelled(prod, tmp_path):
+    from wintrader.store.base import dataset_id, stamp
+
+    c, store = prod["cfg"], prod["store"]
+    bars = prod["inputs"].ohlcv
+    store.upsert(dataset_id("ohlcv", c.data.exchange, "1h", SYMBOL),
+                 stamp(bars, bars.index + pd.Timedelta(hours=1), c.data.exchange))
+    service.predict_symbol(c, store, SYMBOL, only_due=False)  # make sure a forecast exists
+    client = TestClient(create_app(c, store))
+    res = client.get(f"/risk/RND-USDT?horizon={HORIZON}&account=10000&risk_pct=0.5")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    log = read_predictions(store, SYMBOL, HORIZON, registry.CHAMPION)
+    assert body["price"] == pytest.approx(float(bars["close"].loc[log.index[-1]]))
+    assert body["forecast_vol_horizon_pct"] == pytest.approx(100 * float(log["vol"].iloc[-1]))
+    assert body["range_low"] < body["price"] < body["range_high"]
+    assert body["risk_based"]["loss_if_stopped"] <= 50.0 + 1e-6
+    assert 0 < body["vol_target"]["exposure"] <= c.risk.max_leverage
+    assert "not a trade signal" in body["label"] and body["warnings"][0] == body["label"]
+    assert "p_up" not in body and body["stale"]  # no direction; the synthetic bar is from 2022
+    assert any("old" in w for w in body["warnings"])
+    assert client.get(f"/risk/RND-USDT?horizon={HORIZON}").status_code == 422  # account needed
+    too_much = client.get(f"/risk/RND-USDT?horizon={HORIZON}&account=1000&risk_pct=50")
+    assert too_much.status_code == 422 and "risk_pct" in too_much.json()["detail"]["error"]
+    assert client.get("/risk/RND-USDT?horizon=9h&account=1000").status_code == 404
+    # an asset and horizon with no approved model is refused, not sized from a rejected one
+    nothing = c.model_copy(update={"production": c.production.model_copy(
+        update={"model_name": "none-{symbol}-{horizon}"})})
+    refused = TestClient(create_app(nothing, store)).get(
+        f"/risk/RND-USDT?horizon={HORIZON}&account=1000")
+    assert refused.status_code == 409 and "no approved model" in refused.json()["detail"]["error"]
 
 
 def test_registry_location_ignores_mlflows_own_environment_variable(prod, monkeypatch):

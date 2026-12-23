@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">$refresh
+<title>$date UTC · Wintrader daily comparison</title>
+<style>
+:root{color-scheme:dark;--text:#f1f5fe;--muted:#adc1d5;--panel:#102139;--line:#263c54;--aqua:#67e2ce}
+*{box-sizing:border-box}
+body{margin:0;color:var(--text);background:#081525;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1180px;margin:auto;padding:28px clamp(12px,4vw,46px)}
+a{color:var(--aqua);text-underline-offset:4px}
+nav,header,.strip,.coverage{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+nav,header{justify-content:space-between}
+header{margin:28px 0 12px}h1,h2,p{margin:0}
+h1{font-size:clamp(26px,4vw,38px);letter-spacing:-.035em}h2{font-size:21px}
+small{letter-spacing:.14em;font-weight:650;color:var(--aqua)}
+p,footer,.coverage{color:var(--muted)}
+.state{background:#183849;padding:5px 12px;border-radius:8px;color:var(--aqua)}
+section,.tile{border-radius:14px;background:var(--panel);border:1px solid var(--line);padding:18px}
+section,footer{margin-top:18px}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(4,1fr);margin:20px 0}
+.tile{color:var(--muted);font-size:14px}.tile strong{display:block;color:var(--text);font-size:26px}
+.scroll{overflow:auto;margin-top:12px}table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:14px}
+td,th{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-size:12px}td:nth-child(-n+2),th:nth-child(-n+2){text-align:left}
+.models tr:nth-child(6n+4),.models tr:nth-child(6n+5),.models tr:nth-child(6n+6){background:#142940}
+.models tbody tr:nth-child(n+10){color:var(--aqua);background:#11333c}
+#seven tbody tr:nth-child(7n+5),#seven tbody tr:nth-child(7n+6),#seven tbody tr:nth-child(7n+7){background:#12333d}
+#seven tbody tr:nth-child(7n),#timing tbody tr:nth-child(4n){border-bottom:2px solid #548887}
+td:first-child{font-weight:650}b{color:var(--text)}footer{font-size:13px}
+details{margin-top:16px}summary{cursor:pointer;color:var(--aqua)}.strip{margin-top:10px}
+@media(max-width:700px){.grid{grid-template-columns:1fr 1fr;gap:8px}.tile,section{padding:12px}
+td,th{padding:7px 6px}table{font-size:13px}nav{gap:8px}main{padding-top:14px}}
+@media print{*{color:#111!important;background:white!important}main,section{padding:6px}nav,details{display:none}
+.scroll{overflow:visible}td,th{padding:3px;font-size:10px}.tile{padding:4px}section{break-inside:avoid}}
+</style></head><body><main>
+<nav><a href="../index.html">← Live scorecard</a><a href="index.html">Latest report</a>
+<a download href="$date.csv">Download CSV</a></nav>
+<header><div><small>WINTRADER / 15-MINUTE STUDY</small><h1>Daily comparison</h1></div>
+<span class="state">$date UTC · $state</span></header>
+<p>Grouped by forecast start time. $scheduled scheduled intervals per coin within this day’s trial window.</p>
+<details><summary>Browse report dates</summary><div class="strip">$links</div></details>
+<div class="grid">
+<div class="tile">Settled forecasts<strong>$settled</strong></div>
+<div class="tile">Significant moves<strong>$moves</strong></div>
+<div class="tile">Pending outcomes<strong>$pending</strong></div>
+<div class="tile">Missing forecasts<strong>$missing</strong></div>
+</div>
+<p>Each coin counts once per interval. A significant move is a change of at least 0.5% in either direction at the next close.</p>
+<section><h2>Standard alerts</h2>
+<p>Accuracy includes correct quiet calls. Recall measures the share of significant moves caught.</p>
+<div class="scroll"><table class="models" id="standard">
+<thead><tr><th>Coin</th><th>Detector</th><th>Settled</th><th>Accuracy</th><th>Moves</th><th>Caught</th><th>Missed</th><th>False alarms</th><th>Recall</th><th>Precision</th></tr></thead>
+<tbody>$standard</tbody></table></div></section>
+<section><h2>Significant moves</h2><p>Times are UTC. Watch only means the wider threshold caught the move.</p>
+<div class="scroll"><table id="events">
+<thead><tr><th>Start</th><th>Coin</th><th>Change</th><th>Focus</th><th>Range</th><th>Pressure</th><th>Order flow</th></tr></thead>
+<tbody>$events</tbody></table></div></section>
+<section><h2>Alerts including watches</h2><p>These counts already include standard alerts.</p>
+<div class="scroll"><table class="models" id="wide">
+<thead><tr><th>Coin</th><th>Detector</th><th>Settled</th><th>Accuracy</th><th>Moves</th><th>Caught</th><th>Missed</th><th>False alarms</th><th>Recall</th><th>Precision</th></tr></thead>
+<tbody>$wide</tbody></table></div></section>
+<section><h2>Order-flow coverage</h2><div class="coverage">$feed</div>
+<p>Settled forecasts with usable depth and trades. Pressure uses the Range score when coverage is insufficient. Each has its own false-alarm limit.</p></section>
+<footer>Focus is the existing detector. Range uses the capped range model. Pressure adds order flow.
+Precision measures the share of alerts that were correct. A dash means the rate cannot be calculated.
+Pending outcomes and missing forecasts are excluded from performance.</footer>
+</main></body></html>
