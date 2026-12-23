@@ -26,7 +26,9 @@ def ready():
 def start_task():
     """Start the background site. False if its Windows task is missing or turned off."""
     try:
-        return subprocess.run(["schtasks", "/run", "/tn", TASK], capture_output=True).returncode == 0
+        done = subprocess.run(["schtasks", "/run", "/tn", TASK], capture_output=True,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return done.returncode == 0
     except OSError:
         return False
 

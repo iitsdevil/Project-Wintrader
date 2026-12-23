@@ -1,0 +1,3 @@
+{"name": "Wintrader", "short_name": "Wintrader", "start_url": "/", "display": "standalone",
+ "background_color": "#0b1220", "theme_color": "#0b1220",
+ "icons": [{"src": "/static/wintrader.ico", "sizes": "any", "type": "image/x-icon"}]}

@@ -17,7 +17,8 @@ from confluence_study import EDGES, NAMES, pooled  # noqa: E402
 from multiframe_direction_cost import PAIRS, read  # noqa: E402
 
 from wintrader.confluence import VOTERS  # noqa: E402
-from wintrader.web.plain import AGREE  # noqa: E402
+
+AGREE = 0.75  # share of checks on one side before most of them "point up" or "down"
 
 
 def main() -> None:

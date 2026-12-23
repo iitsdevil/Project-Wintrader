@@ -1,7 +1,7 @@
 # Registers a per-user Windows task, "Wintrader Site", that starts the website
 # (http://127.0.0.1:8792) and its price recorder when you sign in to Windows. No
-# administrator rights are needed. A console window shows for a moment, then the site hides
-# it and keeps running in the background. No browser is opened.
+# administrator rights are needed. It runs in the background without a window. No browser
+# is opened.
 #
 #   powershell -File scripts\install_site_task.ps1
 #   powershell -File scripts\install_site_task.ps1 -KeepRunning
@@ -14,27 +14,25 @@
 #               within 15 minutes; turn it off as well to keep it off)
 #   Turn off:   Disable-ScheduledTask -TaskName "Wintrader Site"   (Enable-ScheduledTask undoes it)
 #   Remove it:  Unregister-ScheduledTask -TaskName "Wintrader Site"
-#   Log:        logs\site.log (rotated, 5 files of 5 MB)
+#   Log:        logs\site.log (rotated, 5 files of 5 MB); a crash: logs\site_console.log
 #
-# Python is started by cmd with every stream redirected, as in install_scheduler_task.ps1:
-# the Microsoft Store Python does not start from Task Scheduler otherwise. Do not swap cmd for
-# a hidden PowerShell: COMODO Firewall isolates those, and the site then never starts
-# (seen 2026-12-17).
+# The task runs pythonw.exe directly. Do not use a hidden PowerShell instead: COMODO Firewall
+# isolates those, and the site then never starts (seen 2026-12-17).
 param([switch]$KeepRunning)
 
 $name = "Wintrader Site"
 $project = Split-Path $PSScriptRoot
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 
-# The same Python that "Launch Wintrader.cmd" uses.
-$python = Join-Path $project ".venv\Scripts\python.exe"
-if (-not (Test-Path $python)) { $python = "$env:USERPROFILE\Desktop\Project Wintrader2\.venv\Scripts\python.exe" }
-if (-not (Test-Path $python)) { throw "Could not find the Wintrader Python environment. Expected $python" }
+# The same Python that "Launch Wintrader.cmd" uses, without a console.
+$pythonw = Join-Path $project ".venv\Scripts\pythonw.exe"
+if (-not (Test-Path $pythonw)) { $pythonw = "$env:USERPROFILE\Desktop\Project Wintrader2\.venv\Scripts\pythonw.exe" }
+if (-not (Test-Path $pythonw)) { throw "Could not find the Wintrader Python environment. Expected $pythonw" }
 
 $logs = Join-Path $project "logs"
 New-Item -ItemType Directory -Force $logs | Out-Null
-$action = New-ScheduledTaskAction -Execute "cmd.exe" -WorkingDirectory $project `
-    -Argument "/c `"`"$python`" scripts\local_site.py --hide-window --log-file logs\site.log < nul > `"$logs\site_console.log`" 2>&1`""
+$action = New-ScheduledTaskAction -Execute $pythonw -WorkingDirectory $project `
+    -Argument "scripts\local_site.py --log-file logs\site.log"
 
 $triggers = @(New-ScheduledTaskTrigger -AtLogOn -User $user)
 if ($KeepRunning) {

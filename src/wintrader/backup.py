@@ -2,7 +2,8 @@
 
 What is archived (``ops.backup.include``): the Parquet store (market data, the
 prediction log, the missed-forecast log), result tables and the holdout audit log,
-reports, and - without Docker - the local MLflow database and model files. With Docker
+reports, the code with its Git history, and - without Docker - the local MLflow database
+and model files. ``.env`` holds secrets and is left out. With Docker
 the registry lives in PostgreSQL and is dumped by the ``backup`` service instead.
 
 An archive is a ``.tar.gz`` next to a ``.sha256`` file. ``restore`` verifies the
@@ -66,6 +67,8 @@ def create_backup(cfg: AppConfig, now: pd.Timestamp | None = None, root: Path | 
             if not path.exists():
                 continue
             for entry in ([path] if path.is_file() else [path, *path.rglob("*")]):
+                if "__pycache__" in entry.parts:
+                    continue
                 name = (Path(item) / entry.relative_to(path)).as_posix()
                 if entry.name.endswith(("-wal", "-shm", "-journal")):
                     continue

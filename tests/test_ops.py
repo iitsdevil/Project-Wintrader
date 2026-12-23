@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -10,6 +11,7 @@ import pytest
 
 from tests.conftest import make_inputs
 from wintrader import backup, ops, scheduler
+from wintrader.config import load_config
 from wintrader.monitor import alerts
 from wintrader.monitor.live import read_predictions
 from wintrader.serve import service
@@ -68,14 +70,14 @@ def test_watchdog_reports_a_late_cycle_a_full_disk_and_a_dead_database(c, sent, 
     late = ops.watchdog(c, T0 + pd.Timedelta(minutes=80))
     assert "no successful cycle for 80 minutes" in late["watchdog/cycle"]
 
-    monkeypatch.setattr(ops, "disk_used_pct", lambda path: 91.0)
+    monkeypatch.setattr(ops, "disk_used_pct", lambda path: 99.0)
     monkeypatch.setattr(ops, "registry_error", lambda cfg: "OperationalError: no route")
     problems = ops.watchdog(c, T0 + pd.Timedelta(minutes=81))
     assert set(problems) == {"watchdog/cycle", "watchdog/disk", "watchdog/database"}
-    assert "91% full" in problems["watchdog/disk"]
+    assert "99% full" in problems["watchdog/disk"]
     # each condition was alerted once; the repeats fell inside the cooldown
     assert sum("never completed" in t or "no successful cycle" in t for t in sent) == 1
-    assert sum("91% full" in t for t in sent) == 1 and sum("unreachable" in t for t in sent) == 1
+    assert sum("99% full" in t for t in sent) == 1 and sum("unreachable" in t for t in sent) == 1
 
 
 def test_real_disk_and_registry_checks_work_without_mocks(c):
@@ -273,6 +275,22 @@ def test_backup_restores_byte_for_byte_into_an_empty_folder(c, tmp_path):
     assert restored.execute("select name, version from models").fetchall() == [
         ("wintrader-BTC-USDT-1h", 3)]
     restored.close()
+
+
+def test_backup_holds_the_code_and_git_history_but_no_secrets(c, tmp_path):
+    root, target = tmp_path / "live", tmp_path / "restored"
+    for name in (".git/HEAD", "src/wintrader/a.py", "src/wintrader/__pycache__/a.pyc", ".env",
+                 "15m Forward Test.cmd"):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(name, encoding="utf-8")
+    shipped = load_config(Path(__file__).resolve().parents[1] / "configs/default.yaml").ops.backup
+    assert {".git", "src", "scripts", "tests", "configs"} <= {str(p) for p in shipped.include}
+    assert ".env" not in {str(p) for p in shipped.include}
+    c = c.model_copy(update={"ops": c.ops.model_copy(update={"backup": c.ops.backup.model_copy(
+        update={"include": shipped.include})})})
+    backup.restore(backup.create_backup(c, T0, root=root), target)
+    kept = {p.relative_to(target).as_posix() for p in target.rglob("*") if p.is_file()}
+    assert kept == {".git/HEAD", "src/wintrader/a.py", "15m Forward Test.cmd"}
 
 
 def test_restore_refuses_damage_and_overwrites_and_old_archives_are_pruned(c, tmp_path):

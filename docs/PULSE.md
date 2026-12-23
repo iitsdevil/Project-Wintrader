@@ -20,7 +20,7 @@ powershell -File scripts\install_site_task.ps1 -KeepRunning
 This registers a per-user task, "Wintrader Site", that starts the site and its recorder
 at sign-in. With `-KeepRunning` it also checks every 15 minutes, two minutes before each
 quarter hour, and starts the site again if it has stopped. Leave it out to start at
-sign-in only. A console window shows for a moment at each start, then hides. No browser
+sign-in only. No window or browser
 opens. The log is `logs/site.log`.
 
 Only one copy can run. A second one exits before it records anything, and
@@ -32,13 +32,70 @@ can be closed. If the task is missing or turned off, the site runs in that windo
 - Turn it back on: `Enable-ScheduledTask -TaskName "Wintrader Site"; Start-ScheduledTask -TaskName "Wintrader Site"`
 - Remove it: turn it off, then `Unregister-ScheduledTask -TaskName "Wintrader Site"`
 
+### Pages
+
+The Simple view shows the answer, the ranges and the loss calculator. The Advanced view has five
+pages: Chart, Market, News, Track record and Practice. Track record includes the Forecast Studio, which
+loads only when that page is opened (`/studio` still works on its own). The "most checks point up"
+box was removed on 2026-12-23: the next candle followed it only 47 to 50% of the time.
+
+### Practice trading
+
+A pretend $10,000 account, on the Simple page and in the Practice tab. It cannot place real orders.
+
+- Orders fill from Binance's live order book when you click, so a large order gets a worse price.
+- The fee is 0.1% per side, the same 0.20% the loss calculator uses. The gap between the buy and
+  sell price comes on top, so a real round trip costs slightly more than 0.20%.
+- "Gain or loss" is what you would have after selling everything now, fees included. It is shown
+  next to putting all the money in Bitcoin at your first trade.
+- Trades are kept in `data/paper.sqlite` on this PC, not in the browser, so they are backed up.
+  They cannot be edited. Starting over opens a new account and keeps the old one.
+- If Binance does not answer, nothing is traded. Forecasts and trials never read this file.
+
+### Memory
+
+Every program that runs all day sets `OPENBLAS_NUM_THREADS=1` before numpy loads. The math library
+otherwise reserves about 700 MB per program that nothing here uses. The forecasts were compared bit
+by bit with and without it and are the same. Together the site, the scheduler and the four 15-minute
+trials went from about 5.7 GB to 1.4 GB just after starting
+and 2.2 GB after the first hourly job, steady for the next ten minutes (2026-12-23). Longer runs
+have not been measured.
+
+### The app window
+
+The "Wintrader" shortcut runs `scripts/wintrader_app.py`: the site in its own Microsoft Edge
+app window, with a separate profile in `.app/` (not in Git or backups) and no console. It starts
+the background site if needed. Opening it again brings the open window forward, and closing it
+does not stop recording. `Launch Wintrader.cmd` still opens the site in the normal browser.
+
 ### Search for any coin
 
 The search box opens any coin Binance trades against USDT. Coins outside the configured
-list show the live price, chart and indicator checks only. They have no price range, loss
-figures or past results, because the tests never covered them, and nothing about them is
-recorded. Full names come from an undocumented Binance address. Without it, tickers still
+list show the live price, chart and indicator checks, and nothing about them is recorded. They
+also get the untrained `adaptive-1` range and the loss calculator if they resemble the 55 coins
+in the 2026-12-22 test (`scripts/many_coins.py`): 380 days of history, a typical daily move of at
+least 0.5%, not pegged and not leveraged. The page says there is no separate result for the coin. Full names come from an undocumented Binance address. Without it, tickers still
 work.
+
+### Price range
+
+Since December 22, 2026 the cards and the loss calculator use `learned-1`
+(`src/wintrader/learned_range.py`), which passed the test in RESEARCH_LOG.md of that date.
+`adaptive-1` is still recorded next to it and is shown whenever `learned-1` is missing for the
+current candle. The models are frozen files in `results/learned_range`. The 5-minute card has
+only `learned-1`, and no indicator checks, because those were never studied on 5-minute candles.
+
+While a 15m, 1h or 4h candle runs, `closing-1` (`src/wintrader/closing_range.py`) forecasts the
+same closing time again at every 5-minute close, from the price then and the time left. It is
+saved in the `closing` table and shown on the card. The opening range stays the basis of the loss
+calculator and the scoreboard. Searched coins get it on 1h and 4h only, where it passed.
+
+### Speed and the other panels
+
+The cards answer from memory for up to 20 seconds and refresh behind the page, never across a
+5-minute close. Requests to Binance share open connections. The scoreboard counts every finished
+`learned-1` range saved within 10 seconds of its open. "Market mood" ranks the last 8 hours' moves
+in the past week, and the coin list shows 24-hour changes. Both are facts, not forecasts.
 
 ## Interpretation
 
@@ -74,7 +131,10 @@ python scripts/replay.py 'C:\Users\Mustafa\Desktop\Project Wintrader2\data'
 python scripts/event_windows.py
 node tests/site_smoke.cjs
 node tests/loss_calc.cjs
+node tests/market_list.cjs
 node tests/coin_search.cjs
+node tests/tabs.cjs
+node tests/paper.cjs
 python -m pytest
 ```
 

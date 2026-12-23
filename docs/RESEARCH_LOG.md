@@ -1080,3 +1080,238 @@ seven recorded comparators. No refit, tuning or new policies.
 All missed the nine drops with one quiet alarm each. Combined with the
 45-second check proposed warnings for five drops and five quiet closes.
 The cap blocked five hits and four extra quiet calls.
+
+## 2026-12-22 - Learned volatility for the price range (registered before building or scoring)
+
+Asked for by the user: make the tool more accurate. Direction stays closed. This changes only
+how `adaptive-1` measures current volatility. It multiplies the existing scale (mean absolute
+return over 8, 48 and 192 bars) by a learned factor: the expected size of the next return
+divided by that scale. Everything else is the same: past returns divided by the scale known
+before them, 10th and 90th percentile of the last 529, times the scale now.
+
+- Six comparisons: two models x three timeframes (15m, 1h, 4h). Total 1,634. `linear` is a
+  gamma regression and `trees` a boosted gamma model, both with fixed settings, no search.
+  One model per timeframe, pooled over BTC, SOL and JUP.
+- Inputs: only the 722 closed candles of the same coin and timeframe the site already loads
+  (price, high, low, volume), plus the clock time of the next candle. Nothing from other coins.
+- Data: stored one-minute prices from 2021 (JUP 2024) to 2026-02-13. The locked period is not read.
+- **Choice:** train on candles that closed before 2024-07-01, score July to December 2024. The
+  model with the larger average gain over the three timeframes is chosen, for all three.
+- **Decision:** train the chosen model on candles that closed before 2025-01-01, freeze it, and
+  score 2025-01-01 to 2026-02-13. One frozen model for 13 months copies how old the shipped one is.
+- **Pass, for each timeframe separately, all required** against `adaptive-1` on the same candles:
+  interval loss at least 2% lower; lower end of the one-sided 99% interval from whole weeks
+  drawn jointly across coins above zero; lower loss on every coin and in each of 2025-H1,
+  2025-H2 and 2026; every coin inside 77 to 83% of the time with 8 to 12.5% below the low end;
+  and the loss calculator's rule (75 to 85% inside, 7.5 to 12.5% below, from any starting minute).
+- **Then** the shipped model is trained once through 2026-02-13 with the same settings and
+  checked on candles after the lock whose 722-candle history is also after it: 15m from
+  2026-11-23 and 1h from 2026-12-16, to 2026-12-22. It must have a lower loss than `adaptive-1`
+  and 70 to 90% inside. 4h has too little history for this check and says so.
+- A timeframe that fails keeps `adaptive-1`. Both ranges are recorded live either way, and the
+  running trials of `adaptive-1` and `studio-1` are not changed. No second attempt on these rows.
+- Known limit: 2025 to February 2026 has been studied before for other questions.
+
+**Result: passed on all three timeframes. The site's cards now show `learned-1`.** `trees` was
+chosen (average gain 3.5% against 3.3% for `linear`). [choose.csv](../results/learned_range/choose.csv),
+[decide.csv](../results/learned_range/decide.csv), [after.csv](../results/learned_range/after.csv).
+
+| 2025-01 to 2026-02-13, frozen model | 15m | 1h | 4h |
+| --- | ---: | ---: | ---: |
+| Interval loss lower than `adaptive-1` by | 3.1% | 3.7% | 3.0% |
+| 99% lower end | 2.7% | 3.1% | 1.8% |
+| BTC / SOL / JUP | 4.8 / 3.0 / 2.5% | 5.8 / 3.7 / 2.8% | 6.2 / 3.2 / 1.4% |
+| Inside the range | 79.7% | 79.7% | 79.6% |
+| Average width: old, new | 0.90, 0.91% | 1.80, 1.80% | 3.64, 3.63% |
+| After the lock | 2.1% (8,328 candles) | 5.9% (426) | no check |
+
+- The range is about as wide on average and holds as often. It is better placed: wider before
+  large moves and narrower before small ones. It says nothing about direction.
+- Most of the gain comes from candle size (high to low) and the time of day and week.
+- The 1h check after the lock is under a week, so it is weak evidence. 4h has none.
+- The loss calculator's rule held from any starting minute for every coin and timeframe.
+- While running the last step, the fetch was changed to drop a candle that was still open.
+
+## 2026-12-22 - 80% price forecasts for 5 minutes and for every coin (registered before scoring)
+
+Asked for by the user: forecasts that are right at least 80% of the time, on every coin, for
+the next 5 minutes, 15 minutes and 1 hour. No up-or-down rule here comes near 80% and direction
+stays closed. A price range can be right 80% of the time, so that is what is tested.
+
+**A. 5 minutes on BTC, SOL and JUP.** One comparison, total 1,635. The `trees` recipe of
+`learned-1` unchanged, one model, same training end (2025-01-01), same scored period (2025-01-01
+to 2026-02-13), same pass rule and same check after the lock (from 2026-11-18). If it fails,
+the 5-minute card uses `adaptive-1`, provided that is inside 77 to 83% with 8 to 12.5% below on
+every coin and meets the loss calculator's rule from any minute. Otherwise there is no card.
+
+**B. Other coins.** 0 trials: nothing is chosen or tuned. `adaptive-1` needs no training, so it
+can be computed for any coin. The learned model is not used, as it only knows three coins.
+
+- Coins: 60 drawn at random (seed 17) from the 338 that had 200 days of history on 2025-01-01 in
+  the many-coin study, coins that later died included. BTC, ETH, SOL and JUP are not among them.
+- Data: Binance's public monthly 5-minute files, 2025-03 to 2026-01. Scored from 2025-07-01 to
+  2026-01-31 on 5m, 15m, 1h and 4h. Nothing from the locked period is requested.
+- **Pass, for each timeframe separately:** averaged over coins, 77 to 85% inside and 7.5 to 12.5%
+  below the low end; at least 95% of coins are inside 75% of the time or more, and none under
+  70%. More than 83% is allowed because prices of quiet coins often do not move at all.
+- The loss calculator opens for these coins on a timeframe only if, counting every 5-minute
+  start, 75 to 85% are inside and 7.5 to 12.5% below on average over coins.
+- The site shows it only for coins with 200 days of history, like those tested. These coins get
+  no live record, and the page says the figure is an average over the test coins.
+
+**Added before measuring, after A and B were scored:** the calculator says the price dips below
+the bad result at some point "about 2 in 10 times". That was only checked for `adaptive-1`. It is
+now measured for `learned-1` (same candles as above, every starting minute) and for the many
+coins (every 5-minute start). 0 trials. The sentence stays where the average is 15 to 25%, else it
+is removed. The site also asks for 380 days of history from other coins, not 200: every coin
+scored here was at least that old. Pegged and leveraged coins get no range, as none were tested.
+
+**Result: both passed. The site now shows a 5-minute range, and a range for other coins.**
+
+A. 5 minutes, `learned-1`, 2025-01-01 to 2026-02-13, 353,376 candles
+([decide_5m.csv](../results/learned_range/decide_5m.csv),
+[after_5m.csv](../results/learned_range/after_5m.csv)):
+
+- Interval loss 2.6% lower than `adaptive-1`, 99% lower end 2.3%. BTC 3.4%, SOL 2.6%, JUP 2.3%.
+- 79.7% inside and 10.2% below. From any starting minute: 79.5 to 79.6% inside for each coin.
+- After the lock (29,328 candles): 2.0% better, 79.8% inside.
+- Average width: BTC 0.28%, SOL 0.55%, JUP 0.75%. The usual BTC move is smaller than the 0.20%
+  cost of buying and selling.
+
+B. Other coins, `adaptive-1` ([many_coins.csv](../results/many_coins.csv),
+[many_coins_summary.csv](../results/many_coins_summary.csv)). 55 of the 60 were scored. CLV, EOS,
+FIRO, LINA and LIT had no files in the period.
+
+| Average over 55 coins | 5m | 15m | 1h | 4h |
+| --- | ---: | ---: | ---: | ---: |
+| Inside | 79.6% | 79.6% | 79.6% | 79.6% |
+| Lowest, highest coin | 79.1, 79.8% | 79.3, 79.9% | 79.1, 80.1% | 78.2, 80.9% |
+| Below the low end | 10.2% | 10.2% | 10.2% | 10.4% |
+| Inside, any 5-minute start | 79.6% | 79.9% | 80.3% | 80.0% |
+| Dips below at some point | 18.3% | 20.0% | 21.2% | 22.2% |
+
+- Dips below for `learned-1`: 17.7 to 23.4% by coin and timeframe
+  ([loss_check.csv](../results/learned_range/loss_check.csv)). The sentence stays.
+- A rolling 10 to 90% range should land near 80% by design. The test shows that it does on coins
+  it was not built for. It is not a sign of skill, and the width is what says how useful it is.
+- None of this says which way a price will go. 80% on direction is still nowhere in sight.
+
+## 2026-12-22 - Narrower ranges at the same 80% (registered before scoring)
+
+Asked for by the user. Widths are never cut by shrinking the quantiles, or by being tighter in
+storms and looser in calm. That lowers the average width and keeps 80% overall while failing
+when it matters, so coverage is judged separately in calm, normal and stormy thirds.
+
+**A. `learned-2`: minute-by-minute volatility.** 12 trials (2 candidates on 4 timeframes, then 4
+decisions), total 1,647. Same method and training rules as `learned-1`, plus the mean one-minute
+move of the coin over 15, 60, 240 and 720 minutes, and of BTC over 15, 60 and 240 minutes
+relative to its 720. Candidates: `gamma` (the loss used now) and `q80` (LightGBM fitted to the
+80% quantile of the move size). Trained before 2024-07-01, chosen on July to December 2024 by
+average gain over `learned-1` trained on the same rows.
+
+- Decided once on 2025-01-01 to 2026-02-13, trained before that. This is the second use of that
+  period for ranges, so the bar is a 99% bound over whole weeks and every coin must gain.
+- **Pass, per timeframe:** interval loss at least 1% lower than `learned-1`, 99% lower end above 0,
+  lower on every coin and in 2025-H1, 2025-H2 and 2026; 77 to 83% inside on every coin; 75 to 85%
+  inside in each calm, normal and stormy third; mean width no more than 1% larger.
+- Mean and median width are reported. It is called narrower only if the mean width is at least 1%
+  smaller. Otherwise it is called better placed.
+- A timeframe that fails keeps `learned-1`.
+
+**B. A range that tightens as the candle runs.** 9 trials (3 candidates on 3 timeframes), total
+1,656. Today the range is fixed when the candle opens. At each 5-minute close inside a 15m, 1h or
+4h candle, a new range for the *same* closing time is built from the price now: the opening
+range's down and up moves times G. Candidates, fitted before 2024-07-01 on BTC, SOL and JUP with
+`adaptive-1` opening ranges:
+
+- `clock`: G is the square root of the share of time left. Nothing is fitted.
+- `table`: G is the 80% quantile of the remaining move size over that of the full move, both
+  divided by the opening width. One frozen number per timeframe and 5-minute step.
+- `table-vol`: `table` times (5-minute volatility now over that at the open) to a fitted power.
+
+Chosen on July to December 2024 by interval loss, then scored once on BTC, SOL and JUP
+(2025-01-01 to 2026-02-13, `learned-1` opening ranges) and on the 55 other coins (2025-07 to
+2026-01, `adaptive-1`), where nothing was fitted.
+
+- **Pass, per timeframe and in both groups:** 77 to 83% inside on average and 8 to 12.5% below;
+  75 to 85% in each third of the candle and each volatility third; every one of the three coins
+  at 75 to 85%, and at least 95% of the 55; interval loss lower than keeping the opening range.
+- This is narrower because less time is left, not because more is known. The page must say what
+  time the range is for, and the loss calculator, which is about holding a full period from now,
+  keeps the opening range.
+
+**Result A: stopped at the choosing step. `learned-1` stays.** `gamma` gained 0.12, 0.16, 0.60 and
+0.41% on 5m, 15m, 1h and 4h, `q80` a little less, with the same widths. Neither could plausibly
+reach the 1% bar, so the decision period was not used. 8 trials instead of 12, total 1,643 after
+A. Candle highs and lows already carry nearly all of what one-minute prices say.
+[choose.csv](../results/minute_range/choose.csv).
+
+**Result B: passed on 15m, 1h and 4h for BTC, SOL and JUP, and on 1h and 4h for the other coins.
+15m failed for the other coins and is not used there.** `table-vol` was chosen on all three
+timeframes. 9 trials, total 1,652. The first run of the decision step crashed on a column name
+before showing or saving any score. [choose.csv](../results/closing_range/choose.csv),
+[decide.csv](../results/closing_range/decide.csv), frozen numbers in
+[table.json](../results/closing_range/table.json).
+
+| Average over a running candle | 15m | 1h | 4h |
+| --- | ---: | ---: | ---: |
+| BTC, SOL, JUP: inside | 81.1% | 81.0% | 79.4% |
+| Width: kept from the open, tightened | 0.91, 0.62% | 1.80, 1.20% | 3.64, 2.39% |
+| Last third of the candle: width, inside | 0.50%, 81.4% | 0.76%, 81.7% | 1.35%, 79.5% |
+| 55 other coins: inside, lowest coin | 79.2%, 68.9% | 79.7%, 73.5% | 78.8%, 72.6% |
+
+- Why 15m failed elsewhere: coins with a coarse price step often close exactly one step away from
+  a very narrow range. In 1h and 4h the same coins are the lowest too, but few enough to pass.
+- For other coins the last third is weaker (77 to 79% on average, lowest coin 65%).
+- The opening ranges themselves did not get narrower. Less time left is the whole effect.
+
+## 2026-12-22 - Options prices and announcement dates for the price range (registered before any download; not run)
+
+Asked for by the user: more accurate ranges. Direction stays closed. Unlike earlier attempts, these
+inputs are not made from the coin's own price and volume. At most 16 trials (3 candidates on 4
+timeframes, then 4 decisions). The total stays 1,652 until it is run.
+
+- **Options:** Deribit's volatility index (DVOL) for BTC, hourly candles, used for all three coins.
+  Inputs: its level relative to the coin's own recent volatility, and its change over 1 and 24 hours.
+  Only the last hourly candle closed at or before the forecast is used, never one still open.
+- **Dates:** Federal Reserve decisions (14:00 New York) and US inflation reports (8:30 New York), from
+  federalreserve.gov and bls.gov. Inputs: whether one falls inside the next candle, and hours to the
+  next and since the last. Only the date and time are used, never the figure published.
+- **Dates must have been known in advance.** Unscheduled Fed meetings are left out. The 2025 government
+  shutdown moved inflation reports, so inflation dates from 2025-10-01 to 2025-12-31 count as unknown.
+- Nothing from 2026-02-14 on is requested or stored. The locked period stays unread.
+- Method and training rules as `learned-1`, compared with `learned-1` trained on the same rows.
+  Candidates: `options`, `dates`, `both`. Trained before 2024-07-01 and chosen on July to December
+  2024 by average gain. If none gains 1% on a timeframe there, that timeframe stops.
+- Decided once on 2025-01-01 to 2026-02-13. This is the third use of that period for ranges, so the
+  bound is 99.5% over whole weeks (99% before).
+- **Pass, per timeframe:** interval loss at least 1% lower than `learned-1` with the lower bound above 0;
+  lower on every coin and in 2025-H1, 2025-H2 and 2026; 77 to 83% inside on every coin; 75 to 85% in
+  each calm, normal and stormy third; mean width no more than 1% larger.
+- Candles that contain an announcement are reported separately but decide nothing: there are only
+  about 20 in the decision period.
+- "Narrower" is claimed only if the mean width is at least 1% smaller. A timeframe that fails keeps
+  `learned-1`, with no second attempt.
+
+**Amendment, 2026-12-22, after the download and before any score.** The inflation dates come from FRED's
+copy of the official release calendar. Four extra February dates in it (2021 to 2024) are yearly revisions
+and are left out. The report of 2026-02-13 had been moved, so it also counts as unknown. That leaves 41
+Fed decisions and 58 inflation reports. The options index starts on 2021-03-24, so training does too.
+Hours to and since an announcement are capped at 168 (one week).
+
+**Second amendment, 2026-12-23, before any score.** The calm, normal and stormy thirds are cut per coin on
+the width of the retrained `learned-1` range at each close, as a percentage of price.
+
+**Result, 2026-12-23: rejected at the choosing step on every timeframe.** Gain in interval loss over
+`learned-1` trained on the same rows, July to December 2024 (1% was needed):
+
+| Timeframe | options | dates | both |
+|---|---|---|---|
+| 5m | 0.01% | 0.00% | 0.02% |
+| 15m | 0.04% | 0.05% | 0.06% |
+| 1h | 0.07% | -0.10% | 0.07% |
+| 4h | 0.43% | 0.08% | 0.28% |
+
+About 78 to 80% stayed inside for every version, and mean widths changed by less than 0.5%. No decision was
+run, so 2025-01-01 to 2026-02-13 was not scored for this question. `learned-1` stays. 12 trials used:
+**the total is now 1,664.** Files: `results/outside_range/choose_*.csv`.

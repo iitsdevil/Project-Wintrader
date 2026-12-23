@@ -16,8 +16,9 @@ all seven on shared observations and tests per-coin false-alarm limits.
 Launch **Preview Forecast Studio.cmd** on Windows. Open [Forecast Studio](http://127.0.0.1:8796/studio)
 for live scorecards, price-range replay, movement research, market scanning,
 portfolio stress tests and local alerts. See [Studio operations and evaluation](docs/STUDIO.md).
-This branch is separate from the installed recorder. Preview uses the desktop
-snapshot and never starts a recorder. The installed shortcut still opens the original app.
+Since December 22, 2026 the installed site and its recorder run from this folder, on
+port 8792, with Studio at [/studio](http://127.0.0.1:8792/studio). The preview reads the
+same record and never starts a recorder.
 
 [Live five-horizon site, launch instructions and replay results](docs/PULSE.md).
 
@@ -35,7 +36,7 @@ Design and data-flow diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   [docs/model_cards/MODEL_CARD.md](docs/model_cards/MODEL_CARD.md).
 - **No trading edge.** No model beats the baselines after costs. Every served forecast
   says so in the API, the CLI and the dashboard.
-- **Research:** 1,628 trials including prospective comparisons, logged in
+- **Research:** 1,664 trials including prospective comparisons, logged in
   [docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md). Single-asset direction tuning is closed
   and blocked by `research.allow_single_asset_direction_tuning: false`. Append every
   new experiment and its trial count to that log.
@@ -168,28 +169,12 @@ powershell -File scripts\install_scheduler_task.ps1
 ```
 
 This registers a per-user task, "Wintrader Scheduler", that runs `wintrader schedule`
-at logon and checks every 15 minutes: if the scheduler is not running (crash, closed
-window, the PC woke from sleep) it is started again. The application log is
+at logon and checks every 15 minutes: if the scheduler is not running (crash,
+the PC woke from sleep) it is started again. The application log is
 `logs\wintrader.log` (rotated, five files of 5 MB).
 
-How it runs depends on the Python the `.venv` is built on, and the script picks the
-mode itself:
-
-- **python.org Python: no window.** It runs `pythonw.exe` in the background.
-- **Microsoft Store Python: a console window.** The Store Python cannot be started from
-  Task Scheduler without one. Closing the window stops the scheduler until the next
-  15-minute check.
-
-To move to the windowless mode, install Python 3.11 from python.org (per-user is
-enough), rebuild the environment on it, then run the install script again:
-
-```bash
-%LOCALAPPDATA%\Programs\Python\Python311\python.exe -m venv .venv
-```
-
-```bash
-.venv\Scripts\python -m pip install -e ".[dev,research,serve,dashboard]"
-```
+It runs `pythonw.exe`, so no window opens. If it crashes, the reason is in
+`logs/scheduler_console.log`.
 
 Nothing runs while the PC is asleep or off: price bars are back-filled on the next
 cycle and the missed forecasts are logged as missing; open interest and long/short
@@ -308,12 +293,17 @@ your chat ID.
 | Stale feed | daily monitoring | a feed delivered nothing new for its `stale_after` |
 | Forecast job failure | every cycle | a forecast or any scheduled job raised an error |
 | Missed forecasts | first cycle after downtime | bars passed with no forecast |
-| Disk above 85% | watchdog | `ops.disk_alert_pct` |
+| Trial or recorder stopped, memory almost gone | `keeper.py`, in the site and in the scheduler | checked every 5 minutes; stopped trials are restarted |
+| Disk above 98% | watchdog | `ops.disk_alert_pct` |
 | Database unreachable | watchdog | the model registry does not answer |
 | Drift, calibration, rollback | daily monitoring | see "Gates, promotion, rollback" |
 | Daily status | 08:00 UTC | always, one message |
 
 The same alert is not repeated within `monitoring.alerts.cooldown_hours` (6).
+
+On this PC, run `scripts/setup_alerts.py` (shortcut "Phone alerts" in the project folder): it
+saves the values to `.env` and sends a test message. Model drift and stale daily feeds are
+logged but not sent (`monitoring.alerts.quiet`).
 
 ### Operations: health, downtime, backups
 
@@ -331,8 +321,9 @@ The same alert is not repeated within `monitoring.alerts.cooldown_hours` (6).
   `missed/...` datasets and counted in `/health`, so the live record only ever holds
   forecasts that were made on time.
 - **Backups.** Nightly at 02:30 UTC the scheduler archives the Parquet store
-  (market data, forecast log, missed-forecast log), `results/` and `reports/` to
-  `ops.backup.dir`, keeping the newest 14. In Docker that is `BACKUP_DIR` on the host,
+  (market data, forecast log, missed-forecast log), `results/`, `reports/`, the code and
+  its Git history (never `.env`) to
+  `ops.backup.dir`, keeping the newest 3. In Docker that is `BACKUP_DIR` on the host,
   where the `backup` service also writes a `pg_dump` of the MLflow database and an
   archive of the model files. Point `BACKUP_DIR` at another disk or a synced folder:
   a backup on the same disk does not survive that disk.

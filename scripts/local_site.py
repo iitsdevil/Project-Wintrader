@@ -1,7 +1,6 @@
 """Local dashboard and public data recorder. No order submission."""
 
 import argparse
-import ctypes
 import errno
 import logging
 import os
@@ -16,17 +15,17 @@ ROOT = Path(__file__).resolve().parents[1]
 URL = "http://127.0.0.1:8792/"
 # This copy's own code: the Python environment can have another copy installed.
 sys.path.insert(0, str(ROOT / "src"))
+# The math library sets aside about 30 MB per processor core, twice, in every program. Nothing
+# here needs that, and one thread gives the same forecasts (checked bit by bit, 2026-12-23).
+# Must come before numpy loads.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--log-file", help="log here, rotated (5 files of 5 MB), not to the console")
-    parser.add_argument("--hide-window", action="store_true",
-                        help="Windows sign-in task: hide the console, where a stray Ctrl+C stops it")
     args = parser.parse_args()
     os.chdir(ROOT)
-    if args.hide_window:
-        ctypes.windll.user32.ShowWindow(ctypes.windll.kernel32.GetConsoleWindow(), 0)
     if args.log_file:
         Path(args.log_file).parent.mkdir(parents=True, exist_ok=True)
         logging.basicConfig(
@@ -43,9 +42,16 @@ def main() -> int:
             raise
         print("Wintrader is already running at", URL)
         return 0
+    if sys.stdout is None or sys.stderr is None:
+        # Started by the Windows task without a console: a crash must still leave a trace, and
+        # libraries that print must not fail.
+        os.makedirs("logs", exist_ok=True)
+        sink = open("logs/site_console.log", "w", encoding="utf-8", buffering=1)  # noqa: SIM115
+        sys.stdout, sys.stderr = sys.stdout or sink, sys.stderr or sink
 
     import uvicorn
 
+    from wintrader import keeper
     from wintrader.collector import run
     from wintrader.config import load_config
     from wintrader.serve.api import create_app
@@ -57,6 +63,7 @@ def main() -> int:
         stop = threading.Event()
         worker = threading.Thread(target=run, args=(cfg, stop), daemon=True)
         worker.start()
+        keeper.start(cfg, ROOT, stop)
         try:
             yield
         finally:

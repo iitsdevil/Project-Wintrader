@@ -401,14 +401,19 @@ scheduler:
 ops:
   status: reports/status.json
   max_cycle_age_min: 75            # an hourly cycle that is 15 minutes late
-  disk_alert_pct: 85
+  disk_alert_pct: 98               # about 10 GB left on a 492 GB disk
   ping_timeout_s: 10
   backup:
     dir: backups                   # use another disk or machine (Docker: the ./backups mount)
-    keep: 14
+    keep: 3                        # about 1.5 GB each; daily record snapshots keep 14
     # mlflow.db and mlartifacts exist only without Docker; there the registry lives in
     # PostgreSQL and is dumped by the `backup` service.
-    include: [data, results, reports, mlflow.db, mlartifacts]
+    # Code and Git history too. Never list .env: it holds secrets.
+    include: [data, results, reports, mlflow.db, mlartifacts, .git, src, scripts, tests, configs,
+              docs, docker, notebooks, .github, .gitignore, .gitattributes, .dockerignore,
+              .env.example, README.md, pyproject.toml, requirements-windows.lock, Dockerfile,
+              docker-compose.yml, Launch Wintrader.cmd, Preview Forecast Studio.cmd,
+              15m Forward Test.cmd, 15m Shadow Test.cmd]
 
 monitoring:
   window_bars: 720                 # last 30 days of inputs vs the training reference
@@ -430,7 +435,9 @@ monitoring:
     band: [0.025, 0.975]           # of the metric over same-length backtest windows
     min_windows: 20
     bins: 10
-  alerts: {cooldown_hours: 6, timeout_s: 10, state: reports/alerts_state.json}
+  # quiet: logged but not sent to the phone, because nobody has to act on them at once
+  alerts: {cooldown_hours: 6, timeout_s: 10, state: reports/alerts_state.json,
+           quiet: [model/, feeds]}
 
 # Risk-sizing aid (GET /risk/{symbol}, dashboard tab). Not a trade signal.
 # Live crypto headlines on the website: free RSS feeds, no keys. Shown only, not used

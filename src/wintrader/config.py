@@ -477,6 +477,7 @@ class AlertConfig(_Strict):
     cooldown_hours: float = Field(ge=0)  # the same alert is not repeated within this time
     timeout_s: float = Field(gt=0)
     state: Path
+    quiet: list[str] = []  # alert keys starting with these are logged, not sent
 
 
 class LiveReportConfig(_Strict):

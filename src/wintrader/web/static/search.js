@@ -1,5 +1,5 @@
 // The coin search. Type a ticker or a name and pick any Binance USDT coin. Coins outside
-// the tested list are marked "extra": live price, chart and checks, but no range or record.
+// the tested list are marked "extra": live price and chart, but no range or record.
 "use strict";
 
 const MAX_RESULTS = 8;

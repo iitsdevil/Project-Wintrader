@@ -323,7 +323,7 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(nodes.coins.children.map(b=>b.textContent),['BTC','SOL','DOGE']);
   assert.ok(!asked.some(p=>/pulse|evidence|overview|comparisons|coin=DOGE/.test(p)),asked.join());
   assert.equal(lines.size,0);
-  assert.match(nodes['chart-hint'].textContent,/has not been tested/);
+  assert.match(nodes['chart-hint'].textContent,/No likely price range to draw/);
   assert.match(socket.url,/dogeusdt@kline_5m\/dogeusdt@miniTicker\/btcusdt@miniTicker$/);
   const quiet=socket, shownPrice=vm.runInContext('state.lastPrice',ctx);
   for(let i=0;i<4;i++){

@@ -13,3 +13,4 @@ mlartifacts/
 /logs/
 /backups/
 /build/
+/.app/

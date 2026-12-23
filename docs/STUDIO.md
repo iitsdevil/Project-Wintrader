@@ -2,7 +2,7 @@
 
 The [15m forward test](FOCUS_15M_FORWARD.md) has an independent collector and
 scorecard. Its link appears in the desktop preview header after registration.
-The rest of the preview still uses the existing desktop snapshot.
+The rest of the preview reads the live record in `data/pulse.sqlite`.
 
 The [significant-move study](SIGNIFICANT_MOVES.md) compares forecasts of
 absolute moves of at least 0.5% and closes outside adaptive-1. The desktop

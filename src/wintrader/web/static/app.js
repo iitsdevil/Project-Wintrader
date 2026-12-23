@@ -130,7 +130,7 @@ function estimateLabel(a, signal=projectionSignal(a)) {
 function showProbability(p) {
   return Number.isFinite(p) && p>=0 && p<=1;
 }
-let quoteAt=0, lastExchangeEvent=0;
+let quoteAt=0, lastExchangeEvent=0, openedAt=0;
 function updateDistance(){
   const a=activePulse(state.overlay),p=a?.projection;
   const live=$("distance");
@@ -162,10 +162,10 @@ function drawRange() {
   const h=state.overlay, a=activePulse(h), p=a?.projection;
   $("pointer").hidden=true;
   if(state.coin?.extra){
+    if(!chart){$("chart-hint").textContent="Chart library unavailable"; return;}
     state.lines.forEach(l => candles.removePriceLine(l));
     state.lines = [];
-    $("chart-hint").textContent=chart?"Live candles from Binance. No price range, because this coin has not been tested.":
-      "Chart library unavailable";
+    drawLikely(h);
     return;
   }
   $("outlook").textContent=h+" · Waiting for fresh indicator data";
@@ -205,12 +205,7 @@ function drawRange() {
   if (!a?.target) return;
   // The simple view draws exactly the range its cards show.
   if(plainView()) {
-    const shown=plainRange(h);
-    $("chart-hint").textContent=shown?"Dashed lines: likely price range at "+stamp(shown.until)+" ("+h+"). About 8 in 10 closes land inside.":
-      "Pick 15m, 1h or 4h to see the likely price range.";
-    if(shown) for(const [key,label] of [["low","Likely low"],["high","Likely high"]])
-      state.lines.push(candles.createPriceLine({price:shown[key],color:"#74bfff",lineWidth:1,
-        lineStyle:LightweightCharts.LineStyle.Dashed,axisLabelVisible:true,title:label}));
+    drawLikely(h);
     return;
   }
   const range=p?{low:p.lower,mid:p.point,high:p.upper}:a;
@@ -219,6 +214,15 @@ function drawRange() {
     state.lines.push(candles.createPriceLine({price:range[key], color, lineWidth:1,
       lineStyle:LightweightCharts.LineStyle.Dashed, axisLabelVisible:true, title:h+" "+label}));
   }
+}
+
+function drawLikely(h) {
+  const shown=typeof likelyRange==="function" && likelyRange(h);
+  $("chart-hint").textContent=shown?"Dashed lines: likely price range at "+stamp(shown.until)+" ("+h+"). About 8 in 10 closes land inside.":
+    "No likely price range to draw right now.";
+  if(shown) for(const [key,label] of [["low","Likely low"],["high","Likely high"]])
+    state.lines.push(candles.createPriceLine({price:shown[key],color:"#74bfff",lineWidth:1,
+      lineStyle:LightweightCharts.LineStyle.Dashed,axisLabelVisible:true,title:label}));
 }
 
 let regimeData=[],holdingData=[],regimePeriod="Development",regimeFilter="All";
@@ -348,6 +352,7 @@ function resetChart() {
   if (state.ws) { state.ws.onclose=null; state.ws.close(); state.ws=null; }
   latestBar = hoveredBar = null;
   quoteAt=lastExchangeEvent=0;
+  openedAt=Date.now();
   updateDistance();
   studies.reset();
   gaps.reset();
@@ -445,6 +450,7 @@ function resetTrades(){
 function jupiterStatus(now=Date.now()){
   if(fresh(lastExchangeEvent,now)) setConn("live","Live");
   else if(fresh(lastTradeAt,now)) setConn("live","Live price · chart reconnecting");
+  else if(!lastExchangeEvent && !lastTradeAt && now-openedAt<12000) setConn("","Connecting");
   else {
     quoteAt=0;
     $("pointer").hidden=true;

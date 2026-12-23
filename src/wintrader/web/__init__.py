@@ -5,6 +5,7 @@ Served by the API (``wintrader serve``) at http://localhost:8000/.
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from pathlib import Path
 from typing import Any
@@ -13,13 +14,24 @@ import requests
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
-from wintrader import evidence, news, pulse, studio
+from wintrader import evidence, keeper, news, paper, pulse, studio
 from wintrader.config import AppConfig
 from wintrader.store.base import Store
 from wintrader.web import listing, plain, summary
 
 STATIC = Path(__file__).parent / "static"
+
+
+class Order(BaseModel):
+    """A practice order. It carries no price: the server looks that up."""
+
+    pair: str
+    side: str
+    key: str
+    usd: float | None = None
+    share: float | None = None
 
 
 def mount(app: FastAPI, cfg: AppConfig, store: Store,
@@ -96,6 +108,56 @@ def mount(app: FastAPI, cfg: AppConfig, store: Store,
         except (requests.RequestException, ValueError, KeyError) as exc:
             raise HTTPException(502, "Binance unavailable") from exc
 
+    @app.get("/api/score/{symbol}")
+    def score(symbol: str) -> list[dict[str, Any]]:
+        """The live record of the ranges, for the configured coins only."""
+        return plain.score(cfg, resolve(cfg, symbol))
+
+    @app.get("/api/problems")
+    def problems() -> list[str]:
+        """What the watcher found on its last look, in plain words. Empty when all is well."""
+        return keeper.current
+
+    def same_site(request: Request) -> None:
+        """Only our own page may change the practice account."""
+        if request.headers.get("sec-fetch-site", "same-origin") != "same-origin":
+            raise HTTPException(403, "Open Wintrader to trade")
+
+    practice = cfg.data.data_dir / "paper.sqlite"
+
+    @app.get("/api/paper")
+    def paper_account() -> dict[str, Any]:
+        """The practice account: pretend money, live prices."""
+        return paper.report(practice)
+
+    @app.post("/api/paper/trade")
+    def paper_trade(order: Order, request: Request) -> dict[str, Any]:
+        same_site(request)
+        pair = summary.exchange_pair(any_coin(order.pair))
+        try:
+            paper.trade(practice, pair, order.side, order.key, order.usd, order.share)
+        except paper.Refused as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+            raise HTTPException(502, "No live price right now, so nothing was traded.") from exc
+        except sqlite3.OperationalError as exc:
+            raise HTTPException(503, "The practice account is busy. Nothing was traded.") from exc
+        return paper.report(practice)
+
+    @app.post("/api/paper/restart")
+    def paper_restart(request: Request) -> dict[str, Any]:
+        same_site(request)
+        paper.restart(practice)
+        return paper.report(practice)
+
+    @app.get("/api/market")
+    def market() -> list[dict[str, float | str]]:
+        """The most traded coins with their price and 24-hour change."""
+        try:
+            return listing.market()
+        except (requests.RequestException, ValueError, KeyError) as exc:
+            raise HTTPException(502, "Binance unavailable") from exc
+
     @app.get("/api/overview/{symbol}")
     def overview(symbol: str) -> dict[str, Any]:
         """The forecast for every timeframe, in plain words, with its track record."""
@@ -106,7 +168,7 @@ def mount(app: FastAPI, cfg: AppConfig, store: Store,
         """One action and three timeframes, for the simple view."""
         known = any_coin(symbol)
         try:
-            return plain.view(cfg, known)
+            return plain.quick_view(cfg, known)
         except requests.RequestException as exc:
             raise HTTPException(502, "Binance unavailable") from exc
         except ValueError as exc:

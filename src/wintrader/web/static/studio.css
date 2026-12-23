@@ -12,3 +12,5 @@ button,select{cursor:pointer}button:hover,select:hover{border-color:#70e5ce}butt
 #warning,#alerts{color:#ffbc83;margin-bottom:12px}details{border-top:1px solid #283c4f;padding-top:12px}
 .bar{height:14px;border-radius:4px;overflow:hidden;display:flex;margin:14px 0}#risk b,#answer{color:#8ee7d6}svg{margin-top:10px}
 @media(max-width:780px){.grid{display:block}.metrics{grid-template-columns:1fr 1fr;gap:8px}.tile,section{padding:13px}.tile{margin-bottom:5px}main{padding:16px 3%}header{padding:13px}input,select{font-size:16px}.row{gap:6px}#sync{max-width:58%}}
+.inside,.inside body{background:transparent}.inside header,.inside #coin{display:none}.inside main{max-width:none;padding:0}
+.inside section,.inside .tile{background:#0f182bd9;border-color:#24324f}.inside h1{font-size:26px}

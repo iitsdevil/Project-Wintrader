@@ -284,7 +284,7 @@ def test_the_site_explains_every_timeframe_in_plain_words(deployed, monkeypatch,
         calls.append(params)
         return Reply()
 
-    monkeypatch.setattr(summary.requests, "get", fake_get)
+    monkeypatch.setattr(summary._http, "get", fake_get)
     summary._cache.clear()
     got = client.get("/api/candles/RND-USDT?interval=15m&limit=50").json()
     assert got == [{"time": 1700000000, "open": 1.0, "high": 2.0, "low": 0.5, "close": 1.5,
@@ -297,6 +297,6 @@ def test_the_site_explains_every_timeframe_in_plain_words(deployed, monkeypatch,
     def down(url, params, timeout):
         raise summary.requests.ConnectionError("no route")
 
-    monkeypatch.setattr(summary.requests, "get", down)
+    monkeypatch.setattr(summary._http, "get", down)
     summary._cache.clear()
     assert client.get("/api/candles/RND-USDT?interval=1h").status_code == 502

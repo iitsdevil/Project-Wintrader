@@ -10,6 +10,11 @@ import time
 from contextlib import closing
 from pathlib import Path
 
+# The math library sets aside about 30 MB per processor core, twice, in every program. Nothing
+# here needs that, and one thread gives the same forecasts (checked bit by bit, 2026-12-23).
+# Must come before numpy loads.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 
 def resume_shadow(root):
     database = root / "data/focus15-shadow.sqlite"

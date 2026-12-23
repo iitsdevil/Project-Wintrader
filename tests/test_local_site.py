@@ -41,6 +41,47 @@ def test_site_uses_its_own_code_however_it_is_started(tmp_path):
     assert Path(done.stdout.strip()) == ROOT / "src" / "wintrader" / "__init__.py", done.stderr
 
 
+@pytest.mark.parametrize("name", ["install_site_task.ps1", "install_scheduler_task.ps1"])
+def test_background_tasks_never_open_a_console_window(name):
+    text = (ROOT / "scripts" / name).read_text(encoding="utf-8")
+    action = text[text.index("$action ="):].split("\n\n")[0]
+    assert "-Execute $pythonw" in action and "cmd" not in action
+    assert "pythonw.exe" in text and "python.exe" not in text
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="pythonw exists only on Windows")
+def test_the_site_starts_without_a_console(tmp_path):
+    # pythonw has no output streams. Here the address is taken, so it only has to exit cleanly.
+    try:
+        held = socket.create_server(("127.0.0.1", 8792))
+    except OSError:
+        held = None
+    try:
+        done = subprocess.run([str(Path(sys.executable).with_name("pythonw.exe")), str(SITE)],
+                              timeout=60)
+    finally:
+        if held:
+            held.close()
+    assert done.returncode == 0
+
+
+@pytest.mark.parametrize("path", ["scripts/local_site.py", "scripts/focus15_resume.py",
+                                  "src/wintrader/__main__.py"])
+def test_programs_that_run_all_day_limit_the_math_library_before_it_loads(path):
+    text = (ROOT / path).read_text(encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k != "OPENBLAS_NUM_THREADS"}
+    code = ("import os, runpy, sys; sys.argv=['x', 'schedule', '--help']\n"
+            "class Stop:\n def find_spec(self, name, *_):\n"
+            "  if name == 'numpy': print(os.environ.get('OPENBLAS_NUM_THREADS')); os._exit(0)\n"
+            "sys.meta_path.insert(0, Stop())\n"
+            f"runpy.run_path({path!r}, run_name='__main__' if 'main' in {path!r} else 'x')\n"
+            "import numpy")
+    assert 'setdefault("OPENBLAS_NUM_THREADS", "1")' in text
+    done = subprocess.run([sys.executable, "-u", "-c", code], cwd=ROOT, env=env,
+                          capture_output=True, text=True, timeout=60)
+    assert done.stdout.strip() == "1", done.stderr
+
+
 def load_launcher():
     spec = importlib.util.spec_from_file_location(
         "launch_dashboard", ROOT / "scripts" / "launch_dashboard.py"

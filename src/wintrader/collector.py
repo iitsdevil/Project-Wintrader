@@ -16,7 +16,9 @@ import requests
 
 from wintrader import (
     backup,
+    closing_range,
     futures_monitor,
+    learned_range,
     move_log,
     news,
     pressure,
@@ -104,6 +106,15 @@ def forecast(db: Path, pair: str, h: str) -> None:
     except Exception:
         log.exception("Range trial unavailable for %s %s", pair, h)
     try:
+        learned_range.record(db, pair, h, bars, call["origin"])
+    except Exception:
+        log.exception("Learned range unavailable for %s %s", pair, h)
+    if h == "5m":
+        try:
+            closing_range.record(db, pair, bars.close, call["origin"])
+        except Exception:
+            log.exception("Tightening range unavailable for %s", pair)
+    try:
         studio.record(db,pair,h,bars)
     except Exception:
         log.exception("Shadow recorder unavailable for %s %s",pair,h)
@@ -151,7 +162,7 @@ def run(cfg: AppConfig, stop: threading.Event) -> None:
     pairs = [summary.exchange_pair(s) for s in cfg.data.symbols]
     jobs: list[tuple[float, Any, tuple[Any, ...]]] = [
         (cfg.news.refresh_minutes * 60, news.collect, (cfg,)),
-        (3600, backup.site_snapshot, (db, cfg.ops.backup.dir / "recorder", cfg.ops.backup.keep)),
+        (3600, backup.site_snapshot, (db, cfg.ops.backup.dir / "recorder")),
     ]
     threading.Thread(target=futures_monitor.stream,args=(db,pairs,stop),daemon=True).start()
     for pair in pairs:

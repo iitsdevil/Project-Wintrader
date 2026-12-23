@@ -27,6 +27,10 @@ from wintrader.web.explain import HORIZON_LABELS, drivers, verdict
 BINANCE_REST = "https://api.binance.com/api/v3/klines"
 INTERVALS = ("1m", "5m", "15m", "1h", "4h", "1d")
 PAGE = 1000  # the most candles Binance returns at once
+# One pool of open connections: a new one for every request costs about a third of a second.
+# A connection the exchange has closed meanwhile is replaced once, without an error.
+_http = requests.Session()
+_http.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=32, max_retries=1))
 _cache: dict[tuple[str, str, int, int | None], tuple[float, list[dict[str, float]]]] = {}
 _lock = threading.Lock()
 
@@ -114,7 +118,7 @@ def fetch_candles(pair: str, interval: str, limit: int, ttl_s: float = 10.0,
     if before is not None:
         params["endTime"] = before * 1000 - 1
     started = time.time()
-    resp = requests.get(BINANCE_REST, params=params, timeout=timeout_s)
+    resp = _http.get(BINANCE_REST, params=params, timeout=timeout_s)
     resp.raise_for_status()
     candles = [{"time": int(k[0]) // 1000, "open": float(k[1]), "high": float(k[2]),
                 "low": float(k[3]), "close": float(k[4]), "volume": float(k[5]),

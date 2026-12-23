@@ -2,6 +2,8 @@
 const $=id=>document.getElementById(id), num=(v,d=2)=>v==null||!Number.isFinite(v)?"—":v.toLocaleString(undefined,{maximumFractionDigits:d}),
  pct=v=>v==null?"—":num(v*100)+"%", time=t=>t?new Date(t*1000).toLocaleString():"—",
  text=(id,s)=>$(id).textContent=s, raw=id=>$(id).valueAsNumber, price=v=>num(v,6);
+const inside=new URLSearchParams(location.search).has("inside");
+if(inside)document.documentElement.classList.add("inside");
 let report,active,seq=0,prev="",lastState="",exportURL,newsTime=0;
 function metric(title,value,note){
  const box=document.createElement("div");box.className="tile";

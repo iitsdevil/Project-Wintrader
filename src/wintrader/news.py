@@ -15,9 +15,12 @@ from __future__ import annotations
 import logging
 import os
 import re
+import sqlite3
 import threading
 import xml.etree.ElementTree as ET
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
@@ -32,6 +35,16 @@ COLUMNS = ["link", "title", "source", "published", "first_seen", "coins"]
 _lock = threading.Lock()
 _last_collect: dict[str, pd.Timestamp] = {}
 _statuses: dict[str, dict[str, str]] = {}
+
+
+@contextmanager
+def _exclusive(store: Path) -> Iterator[None]:
+    """One writer at a time, across programs: the site and the scheduler share the file.
+    SQLite holds the lock, so a program that dies never leaves it behind."""
+    store.parent.mkdir(parents=True, exist_ok=True)
+    with _lock, closing(sqlite3.connect(store.with_suffix(".lock"), timeout=30)) as con:
+        con.execute("BEGIN IMMEDIATE")
+        yield
 
 
 def _clean(text: str | None) -> str:
@@ -101,7 +114,7 @@ def collect(cfg: AppConfig, now: pd.Timestamp | None = None) -> dict[str, Any]:
     with ThreadPoolExecutor(max_workers=len(n.feeds) or 1) as pool:
         results = list(pool.map(lambda kv: _fetch(kv[0], kv[1], n.timeout_s), n.feeds.items()))
     now = now if now is not None else pd.Timestamp.now(tz="UTC")
-    with _lock:
+    with _exclusive(Path(n.store)):
         old = read(cfg)
         known = set(old["link"])
         new = []
@@ -120,7 +133,6 @@ def collect(cfg: AppConfig, now: pd.Timestamp | None = None) -> dict[str, Any]:
             frame = pd.concat([old, pd.DataFrame(new, columns=COLUMNS)], ignore_index=True)
             frame = frame.sort_values("published", ascending=False).reset_index(drop=True)
             path = Path(n.store)
-            path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(".tmp")
             frame.to_parquet(tmp, index=False)
             os.replace(tmp, path)

@@ -10,7 +10,6 @@ import numpy as np
 import pytest
 
 from wintrader import pulse, range_trial
-from wintrader.confluence import PARENTS, VOTERS
 from wintrader.web import plain, summary
 
 NOW = 1_797_000_000 // 86400 * 86400 + 10 * 3600 + 120
@@ -20,7 +19,7 @@ CALLS = """CREATE TABLE calls(version TEXT,pair TEXT,horizon TEXT,origin INTEGER
 
 def feed(now, last_factor=1.0, shift=0):
     """A fake exchange. The newest candle is still open, as on the real one."""
-    steps = {"15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}
+    steps = {"5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}
 
     def fetch(pair, interval, limit, **_):
         step = steps[interval]
@@ -34,36 +33,24 @@ def feed(now, last_factor=1.0, shift=0):
     return fetch
 
 
-@pytest.mark.parametrize("side", [1, -1])
-def test_agreeing_checks_never_become_a_buy_or_sell(cfg, monkeypatch, tmp_path, side):
-    monkeypatch.setattr(summary, "fetch_candles", feed(NOW))
-    monkeypatch.setattr(plain, "checks", lambda *_, **__: [
-        {"timeframe": "1h", "name": "x", "side": side}] * 18)
+def test_missing_or_old_candles_are_refused(cfg, monkeypatch, tmp_path):
     c = cfg.model_copy(update={"data": cfg.data.model_copy(update={"data_dir": tmp_path})})
-    out = plain.view(c, "BTC/USDT", NOW)
-    assert {h["lean"] for h in out["horizons"]} == {"up" if side > 0 else "down"}
-    assert out["action"] == "wait"
-
-
-def test_lean_needs_three_quarters_agreement():
-    assert plain.lean([1] * 9 + [-1] * 3) == "up"
-    assert plain.lean([-1] * 9 + [1] * 3) == "down"
-    assert plain.lean([1] * 8 + [-1] * 4) == "mixed"
-    assert plain.lean([0] * 12) == plain.lean([]) == "mixed"
-
-
-def test_the_open_candle_never_changes_a_check(monkeypatch):
-    monkeypatch.setattr(summary, "fetch_candles", feed(NOW))
-    before = plain.checks("BTCUSDT", 60, NOW)
-    monkeypatch.setattr(summary, "fetch_candles", feed(NOW, last_factor=1.5))
-    assert plain.checks("BTCUSDT", 60, NOW) == before
-    assert len(before) == len(PARENTS[60]) * len(VOTERS)
-
-
-def test_old_candles_are_refused(monkeypatch):
+    monkeypatch.setattr(plain, "RETRY_S", 0)
     monkeypatch.setattr(summary, "fetch_candles", feed(NOW, shift=3))
     with pytest.raises(ValueError, match="out of date"):
-        plain.checks("BTCUSDT", 60, NOW)
+        plain.view(c, "BTC/USDT", NOW)
+    monkeypatch.setattr(summary, "fetch_candles",
+                        lambda *a, **k: (r := feed(NOW)(*a, **k))[:50] + r[51:])
+    with pytest.raises(ValueError, match="Incomplete"):
+        plain.view(c, "BTC/USDT", NOW)
+
+
+def test_the_open_candle_never_changes_the_typical_move(cfg, monkeypatch, tmp_path):
+    c = cfg.model_copy(update={"data": cfg.data.model_copy(update={"data_dir": tmp_path})})
+    monkeypatch.setattr(summary, "fetch_candles", feed(NOW))
+    before = plain.view(c, "BTC/USDT", NOW)
+    monkeypatch.setattr(summary, "fetch_candles", feed(NOW, last_factor=1.5))
+    assert plain.view(c, "BTC/USDT", NOW) == before
 
 
 def test_live_record_counts_only_finished_ranges_made_on_time(tmp_path):
@@ -103,7 +90,7 @@ def test_moves_count_from_the_close_the_range_was_built_on(tmp_path):
 
 def test_page_wording_matches_the_old_data_check():
     """The calculator says 8 in 10 and 1 in 10. Those words need these numbers."""
-    with Path("results/loss_check.csv").open(encoding="utf8") as stream:
+    with Path("results/learned_range/loss_check.csv").open(encoding="utf8") as stream:
         rows = list(csv.DictReader(stream))
     assert {(r["coin"], r["horizon"]) for r in rows} == {
         (c, h) for c in ("BTC", "SOL", "JUP") for h in plain.FRAMES}
@@ -111,6 +98,13 @@ def test_page_wording_matches_the_old_data_check():
         assert 0.75 <= float(r["inside"]) <= 0.85 and 0.075 <= float(r["worse"]) <= 0.125
         assert 0.15 <= float(r["dips_below"]) <= 0.25
         assert r["worst_at"] < "2026-02-14"
+    # The page says the same about searched coins, on average over the 55 in that test.
+    with Path("results/many_coins_summary.csv").open(encoding="utf8") as stream:
+        rows = list(csv.DictReader(stream))
+    assert [r["horizon"] for r in rows] == list(plain.FRAMES) == list(plain.tested_elsewhere())
+    for r in rows:
+        assert r["coins"] == "55" and 0.75 <= float(r["any_inside"]) <= 0.85
+        assert 0.075 <= float(r["any_below"]) <= 0.125 and 0.15 <= float(r["dips_below"]) <= 0.25
 
 
 def test_worst_case_is_a_past_fact_and_absent_without_the_file(tmp_path):
@@ -143,8 +137,9 @@ def test_view_says_wait_and_explains_each_timeframe(cfg, monkeypatch, tmp_path):
     c = cfg.model_copy(update={"data": cfg.data.model_copy(update={"data_dir": tmp_path})})
     out = plain.view(c, "BTC/USDT", NOW)
     assert out["action"] == "wait"
-    assert [h["horizon"] for h in out["horizons"]] == ["15m", "1h", "4h"]
+    assert [h["horizon"] for h in out["horizons"]] == ["5m", "15m", "1h", "4h"]
     for h in out["horizons"]:
-        assert h["total"] == len(h["checks"]) and 0 <= h["up"] <= h["total"]
+        # The indicator checks were no better than a coin flip, so the cards leave them out.
+        assert not {"lean", "checks", "up", "total", "past"} & set(h)
         assert h["typical_move"] > 0
         assert h["worst"]["move"] < 0

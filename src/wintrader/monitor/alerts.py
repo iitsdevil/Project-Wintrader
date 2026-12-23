@@ -93,7 +93,8 @@ def send(cfg: AlertConfig, key: str, title: str, lines: list[str],
         return False
     text = (f"[wintrader] {title}\n" + "\n".join(f"- {line}" for line in lines))[:_MAX_CHARS]
     log.warning("ALERT %s", text.replace("\n", " | "))
-    _deliver(text, cfg.timeout_s)
+    if not key.startswith(tuple(cfg.quiet)):
+        _deliver(text, cfg.timeout_s)
     state[key] = now.isoformat()
     cfg.state.parent.mkdir(parents=True, exist_ok=True)
     cfg.state.write_text(json.dumps(state, indent=1), encoding="utf-8")

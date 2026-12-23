@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
+
 import pandas as pd
 import pytest
 
@@ -89,3 +92,14 @@ def test_latest_refreshes_only_when_stale_and_filters_by_coin(c, monkeypatch):
     assert sol["items"][0]["coins"] == ["SOL"]
     news.latest(c, None, 10, t + pd.Timedelta(minutes=10))  # stale: fetched again
     assert len(calls) == 4
+
+
+def test_two_programs_never_write_the_news_file_at_once(tmp_path):
+    store = tmp_path / "headlines.parquet"
+    code = ("import sqlite3, sys; con = sqlite3.connect(sys.argv[1], timeout=0); "
+            "con.execute('BEGIN IMMEDIATE')")
+    other = [sys.executable, "-c", code, str(store.with_suffix(".lock"))]
+    with news._exclusive(store):
+        blocked = subprocess.run(other, capture_output=True, text=True)
+    assert blocked.returncode != 0 and "locked" in blocked.stderr
+    assert subprocess.run(other).returncode == 0

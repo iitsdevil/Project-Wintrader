@@ -6,6 +6,7 @@ import argparse
 import json
 import logging
 import os
+import threading
 from pathlib import Path
 
 import pandas as pd
@@ -157,8 +158,10 @@ def cmd_models(cfg: AppConfig, args: argparse.Namespace) -> None:
 
 
 def cmd_schedule(cfg: AppConfig, args: argparse.Namespace) -> None:
+    from wintrader import keeper
     from wintrader.scheduler import build_scheduler
 
+    keeper.start(cfg, Path.cwd(), threading.Event())
     sched = build_scheduler(cfg)
     for job in sched.get_jobs():
         logging.getLogger("wintrader").info("job %s: %s", job.id, job.trigger)
@@ -290,8 +293,12 @@ def main() -> None:
 
     if sys.stdout is None or sys.stderr is None:
         # started without a console (pythonw, the Windows logon task): libraries that
-        # print progress must not crash on a missing stream
-        sink = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115 - lives as long as we do
+        # print progress must not crash on a missing stream, and a crash must leave a trace
+        name = (Path(args.log_file).with_name("scheduler_console.log")
+                if args.log_file and args.command == "schedule" else Path(os.devnull))
+        if args.log_file:
+            name.parent.mkdir(parents=True, exist_ok=True)
+        sink = open(name, "w", encoding="utf-8", buffering=1)  # noqa: SIM115 - lives as long as we do
         sys.stdout, sys.stderr = sys.stdout or sink, sys.stderr or sink
     handlers: list[logging.Handler] = [logging.StreamHandler()]
     if args.log_file:  # rotating file, for runs without a console

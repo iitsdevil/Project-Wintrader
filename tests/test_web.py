@@ -67,7 +67,7 @@ def exchange(monkeypatch):
         rows = [[h * 3_600_000, "1", "2", "0.5", "1.5", "10"] for h in opens]
         return SimpleNamespace(raise_for_status=lambda: None, json=lambda: rows)
 
-    monkeypatch.setattr(summary.requests, "get", get)
+    monkeypatch.setattr(summary._http, "get", get)
     monkeypatch.setattr(summary.time, "time", lambda: now)
     monkeypatch.setattr(summary, "_cache", {})
     return state
